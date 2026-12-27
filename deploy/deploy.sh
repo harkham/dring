@@ -15,6 +15,11 @@ git archive --format=tar HEAD | ssh "$HOST" 'rm -rf ~/dring-build && mkdir ~/dri
 ssh "$HOST" "set -e; export KUBECONFIG=~/.kube/config; cd ~/dring-build
   docker build -q -t localhost:5000/dring:$TAG .
   docker push -q localhost:5000/dring:$TAG
+  # Without BuildKit, the build stage stays on the disk without a name, up to 1 GB each time. Its label leaves the images of
+  # other projects alone. Removing a step uncovers the previous one, hence the loop. If it fails, the deployment goes on.
+  while left=\$(docker images -q --filter dangling=true --filter label=dring.stage=build) && [ -n \"\$left\" ]; do
+    docker rmi \$left >/dev/null || break
+  done
   sed 's/IMAGE_TAG/$TAG/' deploy/k8s.yaml | kubectl apply -f -
   kubectl -n site rollout status deploy/dring --timeout=240s"
 
