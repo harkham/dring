@@ -78,12 +78,7 @@ export default async function Page() {
       <section className="result">
         <Level score={last.score} />
         <div>
-          {level && (
-            <p>
-              Going by your latest calls, people speak to you at <strong>{level}</strong>. Too easy,
-              or too hard?
-            </p>
-          )}
+          {level && <p>{w.progress.speaksAt(level)}</p>}
           <RedoIntro />
         </div>
       </section>
