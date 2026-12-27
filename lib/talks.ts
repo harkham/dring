@@ -2,6 +2,7 @@ import { askJson, codex } from './codex.ts';
 import {
   addMessage,
   addSpentTime,
+  getBrief,
   getMessages,
   getPoint,
   getTalk,
@@ -24,7 +25,9 @@ import {
   replaySchema,
   reportPrompt,
   reportSchema,
+  storySchema,
 } from './prompts.ts';
+import { readQuota } from './quota.ts';
 import { cleanReport } from './report.ts';
 import type { Message, Replay, Report } from './types.ts';
 import { wordsIn } from './words/index.ts';
@@ -32,13 +35,32 @@ import { spaced } from './words/spaced.ts';
 
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-type Voice = { client: ReturnType<typeof codex>; threadId: string; close: () => void };
+type Voice = {
+  client: ReturnType<typeof codex>;
+  threadId: string;
+  /** The page that placed the call. */
+  from: string;
+  /** Last sign of life from that page. */
+  seenAt: number;
+  close: () => void;
+};
 const store = globalThis as unknown as {
   dringVoices?: Map<string, Voice>;
   dringReports?: Set<string>;
 };
 const voices = (store.dringVoices ??= new Map());
 const jobs = (store.dringReports ??= new Set());
+
+/** A live page gives a sign of life every 3 seconds. Beyond this silence, the phone has lost the network or gone to sleep. */
+const SILENCE = 40_000;
+
+/** The page of this call is still there. Tells it whether its line is still open: the browser can take a minute to notice. */
+export function heardFrom(id: string, from: string) {
+  const voice = voices.get(id);
+  if (voice?.from !== from) return { open: false };
+  voice.seenAt = Date.now();
+  return { open: true };
+}
 
 /** A report being written does not survive a server stop: let it be started again. */
 export function recoverReport(id: string) {
@@ -79,7 +101,7 @@ async function writeReport(id: string, language: Language) {
     if (talk.replayOf) return await writeReplay(id, language);
     const report = await askJson<Report>(
       reportPrompt(talk, titleOf(talk, wordsIn('en')), messages, known, language),
-      reportSchema,
+      talk.mode === 'listen' ? storySchema : reportSchema,
       'high',
     );
     const clean = cleanReport(report, messages, known);
@@ -101,7 +123,14 @@ export async function finish(id: string, language: Language) {
   void writeReport(id, language);
 }
 
-export async function startVoice(id: string, sdp: string): Promise<string> {
+/** "again": the line dropped and the page is coming back by itself, without anyone asking for it. */
+export async function startVoice(
+  id: string,
+  sdp: string,
+  { from, again }: { from: string; again: boolean },
+): Promise<string> {
+  // The call goes on in another window: two pages must not keep taking it from each other.
+  if (again && (voices.get(id)?.from ?? from) !== from) throw new UserError('callElsewhere');
   await stopVoice(id);
   const talk = getTalk(id);
   if (talk?.status !== 'ready') throw new UserError('callOver');
@@ -122,7 +151,11 @@ export async function startVoice(id: string, sdp: string): Promise<string> {
     // The last sentence may not have received its final transcript.
     for (const role of ['assistant', 'user'] as const)
       if (partial[role].trim()) addMessage(id, role, partial[role].trim());
-    if (startedAt) addSpentTime(id, Date.now() - startedAt);
+    if (startedAt) {
+      // When the page went silent, the call ended there and not when it was noticed.
+      const end = Date.now() - voice.seenAt > SILENCE ? voice.seenAt : Date.now();
+      addSpentTime(id, Math.max(0, end - startedAt));
+    }
     if (voices.get(id)?.threadId === threadId) voices.delete(id);
     client.endThread(threadId);
     fail(new KnownError('voiceClosed'));
@@ -141,7 +174,8 @@ export async function startVoice(id: string, sdp: string): Promise<string> {
       close();
     } else if (method === 'thread/realtime/closed') close();
   });
-  voices.set(id, { client, threadId, close });
+  const voice: Voice = { client, threadId, from, seenAt: Date.now(), close };
+  voices.set(id, voice);
   timers.push(setTimeout(() => fail(new KnownError('voiceSilent')), 25_000));
 
   const point = talk.pointId ? getPoint(talk.pointId) : null;
@@ -150,10 +184,14 @@ export async function startVoice(id: string, sdp: string): Promise<string> {
     latest: point.latest,
     mission: lessonsOf(point.id).find((l) => l.content)?.content?.mission ?? null,
   };
+  const brief = talk.briefId ? (getBrief(talk.briefId)?.content ?? null) : null;
+  const listening = talk.mode === 'listen';
   const instructions = partnerPrompt(talk, {
     practice,
-    memories: memoriesOf(talk),
-    phrases: phrasesToUse(talk.userId),
+    // A rehearsal must look like the real thing, and a story starts straight away.
+    memories: brief || listening ? [] : memoriesOf(talk),
+    phrases: listening ? [] : brief ? brief.phrases.map((p) => p.text) : phrasesToUse(talk.userId),
+    brief,
     targets: targetsOf(talk),
     resumed: history.length > 0,
   });
@@ -173,18 +211,24 @@ export async function startVoice(id: string, sdp: string): Promise<string> {
     });
     const result = await answered;
     startedAt = Date.now();
+    voice.seenAt = startedAt;
     const left = Math.max(talk.minutes * 60_000 - talk.spentMs, 60_000);
     const cue = (text: string) => void tell(id, text).catch(() => {});
     timers.push(
       // Two minutes are too short to be told that one is left.
       ...(talk.replayOf ? [] : [setTimeout(() => cue(cues.soon), Math.max(left - 60_000, 30_000))]),
       setTimeout(() => cue(cues.over), left),
+      setInterval(() => {
+        if (Date.now() - voice.seenAt > SILENCE) void stopVoice(id);
+      }, 5000),
       // Safety net: a forgotten tab must not use up the quota.
       setTimeout(() => void stopVoice(id), left + 3 * 60_000),
     );
     return result;
   } catch (e) {
     await stopVoice(id);
+    // Codex does not say it clearly.
+    if ((await readQuota(true))?.minutesLeft === 0) throw new UserError('quotaEmpty');
     throw e;
   }
 }

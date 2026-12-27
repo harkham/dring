@@ -32,6 +32,7 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
   const change = score !== null && previousScore !== null ? score - previousScore : null;
   const pointOf = (name: string) => talk.points.find((p) => p.name === name);
 
+  const story = r.story ?? [];
   const [memory, setMemory] = useState(r.memory ?? []);
   const forget = async (text: string) => {
     setMemory(memory.filter((m) => m !== text));
@@ -86,6 +87,28 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
         )}
       </Split>
 
+      {story.length > 0 && (
+        <section>
+          <h2>
+            {w.report.story}, {w.score.outOf(story.filter((s) => s.ok).length, story.length)}
+          </h2>
+          <ul className="placed">
+            {story.map((s) => (
+              <li key={s.question} className={s.ok ? 'ok' : undefined}>
+                <Icon name={s.ok ? 'check' : 'again'} />
+                <div>
+                  <p className="better" lang="en">
+                    {s.question}
+                  </p>
+                  <p>{s.detail}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="soft after">{w.report.storyWhy}</p>
+        </section>
+      )}
+
       <section>
         <h2>{w.report.corrections}</h2>
         {r.corrections.length ? (
@@ -108,7 +131,7 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
         ) : (
           <p>{w.report.noCorrection}</p>
         )}
-        {r.corrections.length > 0 && (
+        {r.corrections.length > 0 && talk.mode === 'talk' && (
           <div className={`band ${partner.color}`}>
             <span className="avatar">
               <Face name={partner.face} still />

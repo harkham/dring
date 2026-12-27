@@ -34,11 +34,16 @@ Then open http://localhost:3220. Without any other setting, the app opens direct
 
 The score follows the same scale for every call, whatever the level of the character: A2 from 25 points, B1 from 45, B2 from 65, C1 from 85, C2 from 95. It takes at least 40 words from you. It comes from the text alone: your accent is not judged.
 
+The home page shows roughly how many calls your ChatGPT plan still allows, and when it refills. If the line drops, the page calls back by itself and the character picks up where you were. If a real phone call takes the microphone, Dring pauses.
+
 Between two calls:
 
 - **Call of the day.** The home page picks one person and one of your weak points, for five minutes. In the settings, a reminder can reach your phone at the hour you choose, unless you already called that day. On an iPhone, the app must first be on the home screen.
 - **Memory.** Each character remembers what you told them and asks for news. Every report shows what will be remembered, and you can remove any of it.
 - **Same scene again.** After a report, two more minutes of the same conversation to place your corrected sentences, ticked as you say them.
+- **Listening.** Any character can tell you a story instead, in three parts, with a question after each. The report shows what you understood.
+- **A real conversation coming up.** Paste a job offer, an email or a few notes: you get the phrases and the likely questions, then you rehearse with someone who knows the facts. What you pasted is erased once it has been read.
+- **Your week.** Minutes spoken day by day, sentences remembered, what is sorted out and what keeps coming back.
 - **Your own scenes.** Describe your Monday meeting to Robin once, give it a name, and replay it whenever you want.
 
 ## Several people, with Google

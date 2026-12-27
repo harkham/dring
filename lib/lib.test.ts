@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cleanLesson, isRight } from './answers.ts';
+import { cleanBrief } from './briefs.ts';
 import { cardsOf, nextStep, placed, used } from './cards.ts';
 import { mayEnter, readConfig } from './config.ts';
 import { diffWords } from './diff.ts';
 import { parseLanguage } from './language.ts';
 import { type Event, pointState } from './points.ts';
 import { isPushService } from './push.ts';
+import { quotaFrom } from './quota.ts';
 import { cleanReport } from './report.ts';
 import { cefrOf, countWords, overallScore, partnerLevel } from './score.ts';
 import { dateIn, hourIn, pickToday } from './today.ts';
 import { mergeTurns } from './turns.ts';
 import type { Exercise, LessonContent, Message, Report } from './types.ts';
+import { addDays, mondayOf, weekAsked } from './week.ts';
 import { wordsIn } from './words/index.ts';
 import { spaced } from './words/spaced.ts';
 
@@ -343,4 +346,48 @@ test('a report remembers a few things, and only known situations', () => {
   );
   assert.deepEqual(r.memory, ['Has a dog.', 'b', 'c', 'd']);
   assert.equal(r.weakPoints[0].situation, undefined);
+});
+
+test('the window that runs out first decides how much is left', () => {
+  const now = Date.UTC(2026, 11, 27);
+  const at = now / 1000 + 3600;
+  const limits = (short: number, weekly: number) => ({
+    rateLimits: {
+      primary: { usedPercent: short, windowDurationMins: 300, resetsAt: at },
+      secondary: { usedPercent: weekly, windowDurationMins: 10_080, resetsAt: at + 9 },
+    },
+  });
+  assert.deepEqual(quotaFrom(limits(80, 3), now), { minutesLeft: 40, resetsAt: at * 1000 });
+  assert.equal(quotaFrom(limits(0, 99), now)?.minutesLeft, 12);
+  assert.equal(quotaFrom(limits(100, 3), now)?.minutesLeft, 0);
+  assert.equal(quotaFrom({ ...limits(10, 3), ordinaryUsageAllowed: false }, now)?.minutesLeft, 0);
+  // Already refilled since it was read.
+  assert.equal(quotaFrom(limits(100, 0), now + 2 * 3_600_000)?.minutesLeft, 200);
+  assert.equal(quotaFrom({}, now), null);
+});
+test('a week goes from Monday to Sunday, and never into the future', () => {
+  assert.equal(mondayOf('2026-12-27'), '2026-12-21');
+  assert.equal(mondayOf('2026-12-28'), '2026-12-28');
+  assert.equal(addDays('2026-12-28', 6), '2027-01-03');
+  assert.equal(weekAsked('2026-12-16', '2026-12-27'), '2026-12-14');
+  for (const asked of ['2027-05-01', 'x', '2026-13-45', undefined])
+    assert.equal(weekAsked(asked, '2026-12-27'), '2026-12-21');
+});
+test('a preparation keeps a known partner and a few phrases', () => {
+  const phrase = { text: 'Let me check', meaning: '', example: '' };
+  const brief = {
+    title: ' Call ',
+    situation: 'moon',
+    goal: '',
+    role: '',
+    facts: [],
+    questions: Array(9).fill({ text: 'Why?', advice: '' }),
+    phrases: [{ ...phrase, text: ' ' }, ...Array(9).fill(phrase)],
+  };
+  const clean = cleanBrief(brief);
+  assert.deepEqual(
+    [clean.title, clean.situation, clean.questions.length, clean.phrases.length],
+    ['Call', 'custom', 5, 6],
+  );
+  assert.equal(cleanBrief({ ...brief, situation: 'interview' }).situation, 'interview');
 });

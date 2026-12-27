@@ -36,6 +36,8 @@ export type Report = {
   /** Weak points already known that the learner used correctly this time. */
   mastered: string[];
   phrases: { text: string; meaning: string; example: string }[];
+  /** After a story: each question, and whether the answer showed that it was understood. */
+  story?: { question: string; ok: boolean; detail: string }[];
   /** What the partner will remember next time. Missing from older reports. */
   memory?: string[];
 };
@@ -45,6 +47,35 @@ export type Replay = {
   verdict: string;
   items: { said: string; better: string; ok: boolean; now: string | null; note: string }[];
 };
+
+/** "talk": a conversation. "listen": the partner tells a story, then asks about it. */
+export type Mode = 'talk' | 'listen';
+
+/** A real conversation that is coming up, prepared from what the learner pasted. */
+export type BriefContent = {
+  title: string;
+  /** Who plays the other person (see lib/situations.ts). */
+  situation: string;
+  /** One or two sentences to the learner: who they will talk to and what to aim for. */
+  goal: string;
+  /** For the partner, in English. */
+  role: string;
+  facts: string[];
+  /** What the other person is likely to ask, and how to go about it. */
+  questions: { text: string; advice: string }[];
+  phrases: { text: string; meaning: string; example: string }[];
+};
+export type Brief = {
+  id: string;
+  userId: string;
+  createdAt: number;
+  status: LessonStatus;
+  error: string | null;
+  /** What was pasted. Erased as soon as the content is written. */
+  source: string;
+  content: BriefContent | null;
+};
+export type BriefView = Omit<Brief, 'source' | 'userId'>;
 
 export type Message = { role: 'user' | 'assistant'; text: string };
 
@@ -60,6 +91,9 @@ export type Talk = {
   level: Level;
   minutes: number;
   correction: Correction;
+  mode: Mode;
+  /** The real conversation being rehearsed. */
+  briefId: string | null;
   /** Weak point practised during this call. */
   pointId: number | null;
   /** The call of which this one plays the scene again. */
@@ -110,8 +144,8 @@ export type TalkView = Omit<Talk, 'topic' | 'userId'> & {
   /** The learner's share of the words, from 0 to 1. */
   share: number;
   points: Point[];
-  /** When a scene is played again: the sentences to place, and whether they were heard. */
-  targets: { said: string; better: string; heard: boolean }[];
+  /** What to say during this call, when it was prepared or is played again, and whether it was heard. */
+  targets: { text: string; heard: boolean }[];
 };
 
 export type LessonStatus = 'writing' | 'failed' | 'ready';

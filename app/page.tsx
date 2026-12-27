@@ -7,10 +7,12 @@ import {
   callOfTheDay,
   dueCards,
   levelOf,
+  listBriefs,
   listPoints,
   listScenes,
   listTalks,
   titleOf,
+  weekToReview,
 } from '@/lib/db';
 import { timeZone, words } from '@/lib/request';
 import { overallScore } from '@/lib/score';
@@ -62,57 +64,84 @@ export default async function Page() {
 
   const paused = talks.find((t) => t.status === 'ready' && t.spentMs > 0);
   const point = listPoints(user.id).find((p) => p.state !== 'mastered');
-  const today = callOfTheDay(user.id, await timeZone());
+  const zone = await timeZone();
+  const today = callOfTheDay(user.id, zone);
+  // One that was never rehearsed comes first.
+  const brief = listBriefs(user.id).find(
+    (b) => b.status === 'ready' && !talks.some((t) => t.briefId === b.id && t.spentMs > 0),
+  );
+  const lastWeek = weekToReview(user.id, zone);
   const due = Math.min(dueCards(user.id).length, PER_REVIEW);
 
   return (
     <main className="page">
       <Caller today={today} level={level} scenes={listScenes(user.id)} />
-      {(paused || due > 0 || point) && (
-        <ul className="next">
-          {paused && (
-            <li>
-              <Link href={`/calls/${paused.id}`}>
-                <span className={`avatar ${partnerOf(paused.situation).color}`}>
-                  <Face name={partnerOf(paused.situation).face} still />
+      <ul className="next">
+        {paused && (
+          <li>
+            <Link href={`/calls/${paused.id}`}>
+              <span className={`avatar ${partnerOf(paused.situation).color}`}>
+                <Face name={partnerOf(paused.situation).face} still />
+              </span>
+              <span>
+                <span className="soft">{w.home.paused(partnerOf(paused.situation).name)}</span>
+                <strong>{w.home.resume(titleOf(paused, w))}</strong>
+              </span>
+            </Link>
+          </li>
+        )}
+        {due > 0 && (
+          <li>
+            <Link href="/review">
+              <span className="avatar mint">
+                <Icon name="cards" />
+              </span>
+              <span>
+                <span className="soft">{w.home.review}</span>
+                <strong>{w.home.dueCards(due)}</strong>
+              </span>
+            </Link>
+          </li>
+        )}
+        {point && !due && (
+          <li>
+            <Link href={`/lessons#point-${point.id}`}>
+              <span className="avatar sun">
+                <Icon name="bulb" />
+              </span>
+              <span>
+                <span className="soft">
+                  {point.state === 'to_check' ? w.home.readyToTry : w.home.helpMost}
                 </span>
-                <span>
-                  <span className="soft">{w.home.paused(partnerOf(paused.situation).name)}</span>
-                  <strong>{w.home.resume(titleOf(paused, w))}</strong>
-                </span>
-              </Link>
-            </li>
+                <strong>{point.name}</strong>
+              </span>
+            </Link>
+          </li>
+        )}
+        <li>
+          {lastWeek ? (
+            <Link href={`/week?of=${lastWeek}`}>
+              <span className="avatar lilac">
+                <Icon name="chart" />
+              </span>
+              <span>
+                <span className="soft">{w.home.weekDone}</span>
+                <strong>{w.home.weekReview}</strong>
+              </span>
+            </Link>
+          ) : (
+            <Link href={brief ? `/prepare/${brief.id}` : '/prepare'}>
+              <span className="avatar lime">
+                <Icon name="note" />
+              </span>
+              <span>
+                <span className="soft">{brief ? w.home.prepared : w.home.prepare}</span>
+                <strong>{brief?.content?.title ?? w.home.prepareIt}</strong>
+              </span>
+            </Link>
           )}
-          {due > 0 && (
-            <li>
-              <Link href="/review">
-                <span className="avatar mint">
-                  <Icon name="cards" />
-                </span>
-                <span>
-                  <span className="soft">{w.home.review}</span>
-                  <strong>{w.home.dueCards(due)}</strong>
-                </span>
-              </Link>
-            </li>
-          )}
-          {point && !due && (
-            <li>
-              <Link href={`/lessons#point-${point.id}`}>
-                <span className="avatar sun">
-                  <Icon name="bulb" />
-                </span>
-                <span>
-                  <span className="soft">
-                    {point.state === 'to_check' ? w.home.readyToTry : w.home.helpMost}
-                  </span>
-                  <strong>{point.name}</strong>
-                </span>
-              </Link>
-            </li>
-          )}
-        </ul>
-      )}
+        </li>
+      </ul>
       <Version />
     </main>
   );

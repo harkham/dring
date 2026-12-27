@@ -4,11 +4,13 @@ import Level, { Badge } from '@/app/level';
 import Icon from '@/app/pictogram';
 import Split from '@/app/split';
 import { requireUser } from '@/lib/auth';
-import { levelOf, listPoints, listTalks, titleOf } from '@/lib/db';
-import { words } from '@/lib/request';
+import { levelOf, listPoints, listTalks, titleOf, weekOf } from '@/lib/db';
+import { timeZone, words } from '@/lib/request';
 import { cefrOf, overallScore } from '@/lib/score';
 import { partnerOf } from '@/lib/situations';
+import { dateIn } from '@/lib/today';
 import { criteria } from '@/lib/types';
+import { mondayOf } from '@/lib/week';
 import Curve, { type Dot } from './curve';
 import RedoIntro from './redo-intro';
 
@@ -60,6 +62,8 @@ export default async function Page() {
     );
   }
 
+  const zone = await timeZone();
+  const week = weekOf(user.id, mondayOf(dateIn(zone, Date.now())), zone);
   const gained = last.score - first.score;
   return (
     <main className="page">
@@ -84,6 +88,18 @@ export default async function Page() {
         {level && <p>{w.progress.speaksAt(level)}</p>}
         <RedoIntro />
       </Split>
+      <Link className="band lilac" href="/week">
+        <span className="avatar">
+          <Face name="olivia" still />
+        </span>
+        <span>
+          <strong>{w.week.title}</strong>
+          {week.calls
+            ? `${w.week.minutes(week.minutes)}, ${w.week.calls(week.calls)}.`
+            : `${w.week.nothing}.`}
+        </span>
+        <span className="button go">{w.week.see}</span>
+      </Link>
       {dots.length > 1 && (
         <section>
           <h2>{w.progress.callAfterCall}</h2>

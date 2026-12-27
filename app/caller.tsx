@@ -4,9 +4,10 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useWords } from '@/app/language';
 import { CUSTOM, type Partner, robin, type SituationId, situations } from '@/lib/situations';
 import type { Today } from '@/lib/today';
-import { type Level, levels, type Scene } from '@/lib/types';
+import { type Level, levels, type Mode, type Scene } from '@/lib/types';
 import Face from './face';
 import Icon from './pictogram';
+import QuotaLeft from './quota';
 import Scenes from './scenes';
 import Split from './split';
 import { place, useAction } from './use-action';
@@ -63,11 +64,13 @@ export default function Caller({
   const [chosenMinutes, setMinutes] = useState('');
   const [speaks, setSpeaks] = useState('auto');
   const [correction, setCorrection] = useState('after');
+  const [mode, setMode] = useState<Mode>('talk');
   const { busy, error, go } = useAction();
   const strip = useRef<HTMLUListElement>(null);
   const { partner } = contacts.find((c) => c.id === id)!;
   const { title, hint } = w.situations[id];
-  const daily = !today.done && id === today.situation;
+  const listening = mode === 'listen';
+  const daily = !today.done && id === today.situation && !listening;
   // The call of the day is short on purpose; the length chosen by hand always wins.
   const minutes = chosenMinutes || (daily ? '5' : '10');
   const point = daily ? today.point : null;
@@ -92,6 +95,7 @@ export default function Caller({
         minutes: Number(minutes),
         correction,
         pointId: point?.id,
+        mode,
       }),
     );
   };
@@ -106,7 +110,8 @@ export default function Caller({
             {daily && <p className="daily">{w.home.today}</p>}
             <h1>{partner.name}</h1>
             <p>
-              <strong>{title}.</strong> {point ? w.home.toWorkOn(point.name) : `${hint}.`}
+              <strong>{listening && id !== CUSTOM ? w.call.story(partner.name) : title}.</strong>{' '}
+              {listening ? w.home.listenHint : point ? w.home.toWorkOn(point.name) : `${hint}.`}
             </p>
           </div>
           <p className="bubble" lang="en" key={id}>
@@ -131,6 +136,13 @@ export default function Caller({
         ))}
       </ul>
       <form onSubmit={call}>
+        <div className="choice" role="group" aria-label={w.home.mode}>
+          {(['talk', 'listen'] as const).map((m) => (
+            <button key={m} type="button" aria-pressed={m === mode} onClick={() => setMode(m)}>
+              {w.home[m]}
+            </button>
+          ))}
+        </div>
         {id === CUSTOM && <Scenes scenes={scenes} topic={topic} setTopic={setTopic} />}
         <div className="dials">
           <Dial
@@ -170,6 +182,7 @@ export default function Caller({
           <Icon name="phone" />
           {busy ? w.common.oneMoment : w.home.call(partner.name)}
         </button>
+        <QuotaLeft minutes={Number(minutes)} />
       </form>
     </Split>
   );

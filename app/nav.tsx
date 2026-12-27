@@ -12,9 +12,9 @@ import ReminderChoice from './reminder';
 import ThemeChoice from './theme';
 
 const links = [
-  { href: '/', label: 'call', icon: 'phone', under: /^\/calls\// },
+  { href: '/', label: 'call', icon: 'phone', under: /^\/(calls|prepare)/ },
   { href: '/lessons', label: 'lessons', icon: 'bulb', under: /^\/lessons\// },
-  { href: '/progress', label: 'progress', icon: 'chart', under: null },
+  { href: '/progress', label: 'progress', icon: 'chart', under: /^\/week/ },
 ] as const;
 
 async function signOut() {
@@ -89,7 +89,7 @@ export default function Nav({ theme, user }: { theme: Theme; user: User }) {
           <Link
             key={l.href}
             href={l.href}
-            aria-current={path === l.href ? 'page' : l.under?.test(path) ? 'true' : undefined}
+            aria-current={path === l.href ? 'page' : l.under.test(path) ? 'true' : undefined}
           >
             <Icon name={l.icon} />
             {w.nav[l.label]}

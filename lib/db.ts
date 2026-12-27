@@ -19,12 +19,15 @@ import {
 import { dateIn, pickToday } from './today.ts';
 import { mergeTurns } from './turns.ts';
 import type {
+  Brief,
+  BriefView,
   Card,
   Category,
   Lesson,
   LessonView,
   Level,
   Message,
+  Mode,
   Point,
   Replay,
   Report,
@@ -32,6 +35,7 @@ import type {
   Talk,
   TalkView,
 } from './types.ts';
+import { addDays, mondayOf, type Week } from './week.ts';
 import type { Words } from './words/en.ts';
 
 function open() {
@@ -77,6 +81,10 @@ function open() {
       endpoint TEXT PRIMARY KEY, userId TEXT NOT NULL, subscription TEXT NOT NULL, hour INTEGER NOT NULL,
       timeZone TEXT NOT NULL, language TEXT NOT NULL, lastDay TEXT NOT NULL DEFAULT ''
     );
+    CREATE TABLE IF NOT EXISTS briefs (
+      id TEXT PRIMARY KEY, userId TEXT NOT NULL, createdAt INTEGER NOT NULL, status TEXT NOT NULL, error TEXT,
+      source TEXT NOT NULL, content TEXT
+    );
     CREATE INDEX IF NOT EXISTS talks_user ON talks(userId);
     CREATE INDEX IF NOT EXISTS points_user ON points(userId);
   `);
@@ -90,6 +98,9 @@ function open() {
   add('talks', 'replayOf', 'TEXT REFERENCES talks(id) ON DELETE CASCADE');
   add('talks', 'replay', 'TEXT');
   add('points', 'situation', 'TEXT');
+  add('talks', 'mode', "TEXT NOT NULL DEFAULT 'talk'");
+  add('talks', 'briefId', 'TEXT REFERENCES briefs(id) ON DELETE SET NULL');
+  add('cards', 'knownAt', 'INTEGER');
   return db;
 }
 
@@ -99,7 +110,7 @@ export const db = () => (store.dringDb ??= open());
 
 /** Gives this person what was done before accounts existed. */
 export function adoptLocalData(userId: string) {
-  for (const table of ['talks', 'points', 'cards', 'scenes', 'reminders'])
+  for (const table of ['talks', 'points', 'cards', 'scenes', 'reminders', 'briefs'])
     db().prepare(`UPDATE ${table} SET userId=? WHERE userId='local'`).run(userId);
   db().prepare("UPDATE OR REPLACE settings SET userId=? WHERE userId='local'").run(userId);
 }
@@ -138,12 +149,12 @@ export function createTalk(
   t: Pick<
     Talk,
     'userId' | 'situation' | 'topic' | 'level' | 'minutes' | 'correction' | 'pointId'
-  > & { replayOf?: string },
+  > & { replayOf?: string; mode?: Mode; briefId?: string | null },
 ) {
   const id = crypto.randomUUID();
   db()
     .prepare(
-      "INSERT INTO talks (id, userId, createdAt, situation, topic, level, minutes, correction, pointId, replayOf, status) VALUES (?,?,?,?,?,?,?,?,?,?,'ready')",
+      "INSERT INTO talks (id, userId, createdAt, situation, topic, level, minutes, correction, pointId, replayOf, mode, briefId, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ready')",
     )
     .run(
       id,
@@ -156,6 +167,8 @@ export function createTalk(
       t.correction,
       t.pointId,
       t.replayOf ?? null,
+      t.mode ?? 'talk',
+      t.briefId ?? null,
     );
   return id;
 }
@@ -271,6 +284,8 @@ export const memoriesOf = (talk: Talk) =>
         t.id !== talk.id &&
         t.createdAt < talk.createdAt &&
         partnerOf(t.situation).name === partnerOf(talk.situation).name &&
+        // A rehearsal is a world of its own.
+        t.briefId === talk.briefId &&
         (talk.situation !== CUSTOM || t.topic === talk.topic),
     )
     .flatMap((t) => (t.report?.memory ?? []).map((text) => ({ at: t.createdAt, text })))
@@ -308,7 +323,9 @@ export function gradeCard(id: number, right: boolean, now = Date.now()) {
   const card = db().prepare('SELECT step FROM cards WHERE id=?').get(id);
   if (!card) return;
   const { step, dueAt } = nextStep(card.step as number, right, now);
-  db().prepare('UPDATE cards SET step=?, dueAt=? WHERE id=?').run(step, dueAt, id);
+  db()
+    .prepare('UPDATE cards SET step=?, dueAt=?, knownAt=? WHERE id=?')
+    .run(step, dueAt, right ? now : null, id);
 }
 
 /** Phrases the partners can bring into the conversation. */
@@ -336,6 +353,48 @@ export const addScene = (userId: string, name: string, topic: string) =>
 
 export const deleteScene = (userId: string, id: number) =>
   db().prepare('DELETE FROM scenes WHERE id=? AND userId=?').run(id, userId);
+
+/* Real conversations to prepare */
+
+const parseBrief = (row: Record<string, unknown>) =>
+  ({ ...row, content: row.content ? JSON.parse(row.content as string) : null }) as Brief;
+
+export function createBrief(userId: string, source: string) {
+  const id = crypto.randomUUID();
+  db()
+    .prepare(
+      "INSERT INTO briefs (id, userId, createdAt, status, source) VALUES (?,?,?,'writing',?)",
+    )
+    .run(id, userId, Date.now(), source);
+  return id;
+}
+
+export function getBrief(id: string) {
+  const row = db().prepare('SELECT * FROM briefs WHERE id=?').get(id);
+  return row ? parseBrief(row) : null;
+}
+
+export const listBriefs = (userId: string) =>
+  db()
+    .prepare('SELECT * FROM briefs WHERE userId=? ORDER BY createdAt DESC')
+    .all(userId)
+    .map(parseBrief);
+
+/** What was pasted can be private: it goes away as soon as it is no longer needed. */
+export function updateBrief(
+  id: string,
+  { status, error, content }: Pick<Brief, 'status'> & Partial<Pick<Brief, 'error' | 'content'>>,
+) {
+  db()
+    .prepare(
+      "UPDATE briefs SET status=?, error=?, content=?, source=CASE WHEN ?='ready' THEN '' ELSE source END WHERE id=?",
+    )
+    .run(status, error ?? null, content ? JSON.stringify(content) : null, status, id);
+}
+
+export const deleteBrief = (id: string) => db().prepare('DELETE FROM briefs WHERE id=?').run(id);
+
+export const toBriefView = ({ source: _, userId: __, ...rest }: Brief): BriefView => rest;
 
 /* Reminders */
 
@@ -377,6 +436,72 @@ export function callOfTheDay(userId: string, timeZone: string | undefined, now =
     ...pickToday(date, listPoints(userId), oldest),
     done: talks.some((t) => calledOn(t, date, timeZone)),
   };
+}
+
+/* The week */
+
+export function weekOf(userId: string, monday: string, timeZone: string | undefined): Week {
+  const next = addDays(monday, 7);
+  const inWeek = (at: number) => {
+    const date = dateIn(timeZone, at);
+    return date >= monday && date < next;
+  };
+  const talks = listTalks(userId).map((t) => ({ ...t, date: dateIn(timeZone, t.createdAt) }));
+  const spent = (from: string, to: string) =>
+    Math.round(
+      talks.reduce((ms, t) => ms + (t.date >= from && t.date < to ? t.spentMs : 0), 0) / 60_000,
+    );
+  const seen = db()
+    .prepare(
+      'SELECT p.id, p.name, o.ok, t.createdAt AS at FROM observations o JOIN talks t ON t.id = o.talkId JOIN points p ON p.id = o.pointId WHERE p.userId=?',
+    )
+    .all(userId) as { id: number; name: string; ok: number; at: number }[];
+  const mastered = new Set(
+    listPoints(userId)
+      .filter((p) => p.state === 'mastered')
+      .map((p) => p.id),
+  );
+  const wrong = seen.filter((o) => !o.ok && dateIn(timeZone, o.at) < next);
+  const returning = [...new Set(wrong.filter((o) => inWeek(o.at)).map((o) => o.id))]
+    .filter((id) => !mastered.has(id))
+    .map((id) => {
+      const mine = wrong.filter((o) => o.id === id);
+      return { id, name: mine[0].name, times: mine.length };
+    })
+    .filter((p) => p.times > 1)
+    .sort((a, b) => b.times - a.times)[0];
+  return {
+    days: [0, 1, 2, 3, 4, 5, 6].map((i) => {
+      const date = addDays(monday, i);
+      return { date, minutes: spent(date, addDays(date, 1)) };
+    }),
+    minutes: spent(monday, next),
+    before: spent(addDays(monday, -7), monday),
+    calls: talks.filter((t) => t.date >= monday && t.date < next && t.spentMs > 0).length,
+    learnt: db()
+      .prepare(
+        'SELECT back, knownAt FROM cards WHERE userId=? AND knownAt IS NOT NULL ORDER BY step DESC, knownAt DESC',
+      )
+      .all(userId)
+      .filter((c) => inWeek(c.knownAt as number))
+      .map((c) => c.back as string),
+    solved: [
+      ...new Set(seen.filter((o) => o.ok && mastered.has(o.id) && inWeek(o.at)).map((o) => o.name)),
+    ],
+    returning: returning ?? null,
+  };
+}
+
+/** On the first days of a week, before any new call: the Monday of the week that has just ended. */
+export function weekToReview(userId: string, timeZone: string | undefined, now = Date.now()) {
+  const today = dateIn(timeZone, now);
+  const monday = mondayOf(today);
+  if (today > addDays(monday, 1)) return null;
+  const days = listTalks(userId)
+    .filter((t) => t.spentMs > 0)
+    .map((t) => dateIn(timeZone, t.createdAt));
+  const before = addDays(monday, -7);
+  return days.some((d) => d >= monday) || !days.some((d) => d >= before) ? null : before;
 }
 
 /* Weak points */
@@ -518,6 +643,20 @@ export function toLessonView(lesson: Lesson): LessonView {
 
 /* A scene played again */
 
+/** What the learner prepared to say, or what they are trying to say better. */
+export function toSay(talk: Talk): { text: string; heard: (messages: Message[]) => boolean }[] {
+  if (talk.replayOf)
+    return targetsOf(talk).map(({ said, better }) => ({
+      text: better,
+      heard: (messages) => placed(said, better, messages),
+    }));
+  const brief = talk.briefId ? getBrief(talk.briefId) : null;
+  return (brief?.content?.phrases ?? []).map(({ text }) => ({
+    text,
+    heard: (messages) => used(text, messages),
+  }));
+}
+
 /** The sentences to place this time, with the question that led to each of them. */
 export function targetsOf(talk: Talk) {
   const before = talk.replayOf ? getTalk(talk.replayOf) : null;
@@ -538,6 +677,10 @@ export function titleOf(t: Talk, words: Words) {
     return point ? (point.name as string) : words.situations.practice.title;
   }
   if (t.situation === INTRO) return words.situations.intro.title;
+  const brief = t.briefId ? getBrief(t.briefId) : null;
+  if (brief?.content) return brief.content.title;
+  if (t.mode === 'listen' && t.situation !== CUSTOM)
+    return words.call.story(partnerOf(t.situation).name);
   if (t.situation === CUSTOM) return t.topic.split('\n')[0].slice(0, 90);
   return words.situations[t.situation as SituationId]?.title ?? words.call.title;
 }
@@ -565,11 +708,7 @@ export function toView(t: Talk, words: Words): TalkView {
     partner: partnerOf(t.situation),
     previousScore: before ? overallScore(before.report) : null,
     share: mine + others ? mine / (mine + others) : 0,
-    targets: targetsOf(t).map(({ said, better }) => ({
-      said,
-      better,
-      heard: placed(said, better, messages),
-    })),
+    targets: toSay(t).map(({ text, heard }) => ({ text, heard: heard(messages) })),
     points: names.length ? listPoints(userId).filter((p) => names.includes(normalize(p.name))) : [],
   };
 }

@@ -1,12 +1,13 @@
 import { respond } from '@/app/api/respond';
-import { createTalk, getPoint, getTalk, levelOf, ownerOfPoint } from '@/lib/db';
+import { createTalk, getBrief, getPoint, getTalk, levelOf, ownerOfPoint } from '@/lib/db';
 import { UserError } from '@/lib/errors';
 import { CUSTOM, findSituation, INTRO, PRACTICE } from '@/lib/situations';
-import { type Correction, levels } from '@/lib/types';
+import { type Correction, levels, type Mode } from '@/lib/types';
 
 /**
  * Opens a call: the first one, a situation, a free subject, practice on a weak point ("pointId"), a situation that
- * brings a weak point up (both), or the scene of an earlier call played again ("replayOf").
+ * brings a weak point up (both), the scene of an earlier call played again ("replayOf"), or the rehearsal of a real
+ * conversation ("briefId"). With the mode "listen", the partner tells a story.
  */
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
@@ -18,15 +19,21 @@ export async function POST(req: Request) {
     const talk = { userId: user.id, topic: '', level, pointId: null };
     if (body.replayOf !== undefined) {
       const before = getTalk(String(body.replayOf));
-      if (before?.userId !== user.id || before.replayOf || !before.report?.corrections.length)
+      if (
+        before?.userId !== user.id ||
+        before.replayOf ||
+        before.mode === 'listen' ||
+        !before.report?.corrections.length
+      )
         throw new UserError('callNotFound');
-      const { situation, topic, level: spoken, pointId } = before;
+      const { situation, topic, level: spoken, pointId, briefId } = before;
       return {
         id: createTalk({
           ...talk,
           situation,
           topic,
           pointId,
+          briefId,
           level: spoken,
           minutes: 2,
           correction: 'after',
@@ -34,6 +41,13 @@ export async function POST(req: Request) {
         }),
       };
     }
+    if (body.briefId !== undefined) {
+      const brief = getBrief(String(body.briefId));
+      if (brief?.userId !== user.id || !brief.content) throw new UserError('briefNotFound');
+      const { situation } = brief.content;
+      return { id: createTalk({ ...talk, situation, briefId: brief.id, minutes, correction }) };
+    }
+    const mode: Mode = body.mode === 'listen' ? 'listen' : 'talk';
     if (body.pointId !== undefined) {
       const point =
         ownerOfPoint(Number(body.pointId)) === user.id ? getPoint(Number(body.pointId)) : null;
@@ -65,6 +79,7 @@ export async function POST(req: Request) {
         topic,
         minutes,
         correction,
+        mode,
       }),
     };
   });

@@ -28,16 +28,19 @@ const clock = (ms: number) => {
 export default function Room({ talk, refresh }: { talk: TalkView; refresh: () => Promise<void> }) {
   const { id, messages, partner, situation, targets } = talk;
   const w = useWords();
-  const voice = useVoice(id);
-  const { meters, start } = voice;
   const [captions, setCaptions] = useState(false);
   const [busy, setBusy] = useState(false);
   const [liveMs, setLiveMs] = useState(0);
+  const left = talk.minutes * 60_000 - talk.spentMs - liveMs;
+  const voice = useVoice(id, () => left > 0);
+  const { meters, start } = voice;
   const [speaking, setSpeaking] = useState(false);
   const mic = useRef<HTMLButtonElement>(null);
   const scene = useTint<HTMLElement>(partner.color);
   const live = voice.state === 'live';
-  const connecting = voice.state === 'connecting';
+  const retrying = voice.state === 'retrying';
+  const connecting = voice.state === 'connecting' || retrying;
+  const awake = live || retrying;
   const spoke = messages.some((m) => m.role === 'user');
   const partnerLevel = useCallback(() => loudness(meters.current?.partner), [meters]);
 
@@ -80,7 +83,7 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
 
   // A phone that goes to sleep cuts the microphone. The lock is lost whenever the page is hidden.
   useEffect(() => {
-    if (!live || !navigator.wakeLock) return;
+    if (!awake || !navigator.wakeLock) return;
     let lock: WakeLockSentinel | null = null;
     let over = false;
     const keep = async () => {
@@ -95,7 +98,7 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
       document.removeEventListener('visibilitychange', keep);
       void lock?.release();
     };
-  }, [live]);
+  }, [awake]);
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -116,7 +119,6 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
       if (now.messages.some((m) => m.role === 'user')) await api(`/talks/${id}/finish`);
     });
 
-  const left = talk.minutes * 60_000 - talk.spentMs - liveMs;
   const status = speaking
     ? w.call.speaking(partner.name)
     : voice.muted
@@ -124,15 +126,17 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
       : left <= 0
         ? w.call.timeUp
         : w.call.yourTurn;
-  const invite = connecting
-    ? w.call.ringing
-    : messages.length
-      ? w.call.goOn
-      : talk.replayOf
-        ? w.call.again
-        : situation === PRACTICE
-          ? w.call.fiveMinutes(talk.title)
-          : w.call.waiting(partner.name);
+  const invite = retrying
+    ? w.call.reconnecting
+    : connecting
+      ? w.call.ringing
+      : messages.length
+        ? w.call.goOn
+        : talk.replayOf
+          ? w.call.again
+          : situation === PRACTICE
+            ? w.call.fiveMinutes(talk.title)
+            : w.call.waiting(partner.name);
 
   return (
     <main className={`room ${partner.color}`} ref={scene}>
@@ -155,11 +159,15 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
               <>
                 <h1>{invite}</h1>
                 <p>
-                  {talk.replayOf
-                    ? w.call.againTip
-                    : situation === INTRO && !messages.length
-                      ? w.call.introTip
-                      : w.call.tip}
+                  {retrying
+                    ? w.call.reconnectingTip
+                    : talk.replayOf
+                      ? w.call.againTip
+                      : talk.mode === 'listen'
+                        ? w.call.listenTip
+                        : situation === INTRO && !messages.length
+                          ? w.call.introTip
+                          : w.call.tip}
                 </p>
               </>
             )}
@@ -171,13 +179,13 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
           />
         </div>
         {live && !captions && targets.length > 0 && (
-          <section className="targets" aria-label={w.call.toPlace}>
-            <h2>{w.call.toPlace}</h2>
+          <section className="targets" aria-label={talk.replayOf ? w.call.toPlace : w.call.toSay}>
+            <h2>{talk.replayOf ? w.call.toPlace : w.call.toSay}</h2>
             <ul>
               {targets.map((t) => (
-                <li key={t.better} className={t.heard ? 'ok' : undefined}>
+                <li key={t.text} className={t.heard ? 'ok' : undefined}>
                   <Icon name="check" />
-                  <span lang="en">{t.better}</span>
+                  <span lang="en">{t.text}</span>
                   {t.heard && <span className="sr">{w.call.placed}</span>}
                 </li>
               ))}
@@ -275,7 +283,7 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
                     ? w.call.callBack
                     : w.home.call(partner.name)}
               </button>
-              {spoke && (
+              {spoke && !retrying && (
                 <button
                   type="button"
                   className="tonal"
@@ -286,9 +294,15 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
                 </button>
               )}
             </div>
-            <Link className="quiet" href="/">
-              {w.call.back}
-            </Link>
+            {retrying ? (
+              <button type="button" className="quiet" onClick={() => run(voice.stop)}>
+                {w.call.later}
+              </button>
+            ) : (
+              <Link className="quiet" href="/">
+                {w.call.back}
+              </Link>
+            )}
           </>
         )}
       </footer>

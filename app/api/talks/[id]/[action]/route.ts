@@ -3,26 +3,28 @@ import { forget } from '@/lib/db';
 import { UserError } from '@/lib/errors';
 import { cues } from '@/lib/prompts';
 import { language } from '@/lib/request';
-import { finish, startVoice, stopVoice, tell } from '@/lib/talks';
+import { finish, heardFrom, startVoice, stopVoice, tell } from '@/lib/talks';
 
 type Ctx = { params: Promise<{ id: string; action: string }> };
 
 /** Instructions that the page may send to the partner; the others are kept for the server. */
-const fromPage = ['greet', 'muted', 'unmuted', 'slower', 'words'] as const;
+const fromPage = ['greet', 'back', 'muted', 'unmuted', 'slower', 'words'] as const;
 
 export async function POST(req: Request, { params }: Ctx) {
   const { id, action } = await params;
   const body = await req.json().catch(() => ({}));
+  const from = String(body.from ?? '').slice(0, 40);
   return withTalk(id, async (talk) => {
     if (action === 'voice') {
       if (typeof body.sdp !== 'string') throw new UserError('badRequest');
-      return { sdp: await startVoice(id, body.sdp) };
+      return { sdp: await startVoice(id, body.sdp, { from, again: body.again === true }) };
     }
     if (action === 'cue') {
       const cue = fromPage.find((c) => c === body.cue);
       if (!cue) throw new UserError('badRequest');
       return tell(id, cues[cue]);
     }
+    if (action === 'alive') return heardFrom(id, from);
     if (action === 'pause') return stopVoice(id);
     if (action === 'forget') {
       if (typeof body.text !== 'string') throw new UserError('badRequest');

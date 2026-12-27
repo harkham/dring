@@ -1,8 +1,8 @@
 import { currentUser } from '@/lib/auth';
-import { getLesson, getTalk, ownerOfPoint } from '@/lib/db';
+import { getBrief, getLesson, getTalk, ownerOfPoint } from '@/lib/db';
 import { type ErrorKey, UserError } from '@/lib/errors';
 import { words } from '@/lib/request';
-import type { Lesson, Talk, User } from '@/lib/types';
+import type { Brief, Lesson, Talk, User } from '@/lib/types';
 import { explain } from '@/lib/words';
 
 export const missing = async (what: ErrorKey) =>
@@ -30,6 +30,12 @@ export const withTalk = (id: string, action: (talk: Talk) => unknown) =>
   respond((user) => {
     const talk = getTalk(id);
     return talk?.userId === user.id ? action(talk) : missing('callNotFound');
+  });
+
+export const withBrief = (id: string, action: (brief: Brief) => unknown) =>
+  respond((user) => {
+    const brief = getBrief(id);
+    return brief?.userId === user.id ? action(brief) : missing('briefNotFound');
   });
 
 export const withPoint = (id: number, action: (id: number) => unknown) =>
