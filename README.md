@@ -61,4 +61,6 @@ Everything is saved in `data/dring.db`, on your machine. Your voice, the transcr
 
 Voice goes through an experimental interface of Codex (`thread/realtime/*`, version `v3`), tested with codex-cli 0.179.0. An update of Codex can break it: the code is in [`lib/codex.ts`](lib/codex.ts) and [`lib/talks.ts`](lib/talks.ts). That interface does not let you choose a voice, so all the characters share one.
 
+Reports and lessons are written by `gpt-6.1-terra`, set in [`lib/codex.ts`](lib/codex.ts). Measured in December 2026 on a ChatGPT Plus plan, a 10-minute call and its report use about 5% of the 5-hour limit, nearly all of it for the voice.
+
 [Contributing](CONTRIBUTING.md) · [Releases](https://github.com/harkham/dring/releases) · [MIT license](LICENSE)

@@ -11,6 +11,12 @@ type Json = any;
 type Params = Record<string, Json>;
 type Listener = (method: string, params: Params) => void;
 
+/**
+ * Writes the reports and lessons. Without a choice, Codex takes the most powerful model of the account, about 8 times
+ * the price. A cheaper one (gpt-6-luna) praised sentences that contained mistakes.
+ */
+const MODEL = 'gpt-6.1-terra';
+
 /** JSON-RPC client of the `codex app-server` process, signed in with the user's ChatGPT account. */
 class Codex {
   private proc: ChildProcessWithoutNullStreams;
@@ -150,6 +156,7 @@ export async function askJson<T>(
   try {
     await client.call('turn/start', {
       threadId,
+      model: MODEL,
       input: [{ type: 'text', text: prompt, text_elements: [] }],
       outputSchema,
       effort,
