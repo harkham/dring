@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0](https://github.com/harkham/dring/compare/v0.1.0...v0.2.0) (2026-12-27)
+
+
+### Features
+
+* install the app on a phone ([9956979](https://github.com/harkham/dring/commit/9956979a426e3ec8ca5afa00b907a36d95cfaa64))
+* rebuild the screens for phones ([1705756](https://github.com/harkham/dring/commit/17057568c8429550c044cf661018fe259cb5f6b4))
+* run online behind the login of a reverse proxy ([1bcd70e](https://github.com/harkham/dring/commit/1bcd70ef8772599645951f027f08ae72798e27f2))
+
+
+### Bug fixes
+
+* translate the last English sentence of the progress page ([f4c1ef4](https://github.com/harkham/dring/commit/f4c1ef4814d97c04ef2f2d63cb47bac3330ecaf7))
+
+
+### Performance
+
+* write reports and lessons with a cheaper model ([1929064](https://github.com/harkham/dring/commit/1929064b959823938087b0b92b4fdd1f69190ec5))
+
 ## 0.1.0 (2026-12-27)
 
 
