@@ -6,17 +6,21 @@ import Split from '@/app/split';
 import { requireUser } from '@/lib/auth';
 import { PER_REVIEW } from '@/lib/cards';
 import { dueCards, listPoints } from '@/lib/db';
+import { isHabit } from '@/lib/points';
 import { words } from '@/lib/request';
 import type { PointState } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const generateMetadata = async () => ({ title: (await words()).lessons.title });
 
-const states: PointState[] = ['learning', 'to_check', 'mastered'];
+/** Slips come apart, and what never caused any trouble has nothing to do here. */
+const states = ['learning', 'to_check'] satisfies PointState[];
 
 export default async function Page() {
   const { id } = await requireUser();
-  const points = listPoints(id);
+  const points = listPoints(id).filter((p) => p.seen);
+  const mastered = points.filter((p) => p.state === 'mastered' && isHabit(p));
+  const noticed = points.filter((p) => p.state === 'noticed');
   const due = Math.min(dueCards(id).length, PER_REVIEW);
   const w = await words();
   return (
@@ -54,14 +58,16 @@ export default async function Page() {
         return (
           <section key={state}>
             <h2>{w.lessons.states[state]}</h2>
-            <ul className={`points ${state}`}>
+            <ul className="points">
               {list.map((p) => (
-                <li key={p.id} id={`point-${p.id}`}>
+                <li key={p.id}>
                   <div>
-                    <h3>{p.name}</h3>
-                    {p.latest && state !== 'mastered' && <p>{p.latest}</p>}
+                    <h3>
+                      <Link href={`/lessons/points/${p.id}`}>{w.points[p.key]}</Link>
+                    </h3>
+                    {p.latest && <p>{p.latest}</p>}
                     <p className="soft">
-                      {p.seen > 0 && w.lessons.heard(p.seen)}
+                      {w.lessons.heard(p.times, p.seen)}
                       {p.lesson?.best != null &&
                         `, ${w.lessons.best(Math.round(p.lesson.best * 100))}`}
                     </p>
@@ -73,6 +79,31 @@ export default async function Page() {
           </section>
         );
       })}
+      {mastered.length > 0 && (
+        <section>
+          <h2>{w.lessons.states.mastered}</h2>
+          <ul className="slips ok">
+            {mastered.map((p) => (
+              <li key={p.id}>
+                <Link href={`/lessons/points/${p.id}`}>{w.points[p.key]}</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {noticed.length > 0 && (
+        <section>
+          <h2>{w.lessons.noticed}</h2>
+          <p className="soft under">{w.lessons.noticedWhy}</p>
+          <ul className="slips">
+            {noticed.map((p) => (
+              <li key={p.id}>
+                <Link href={`/lessons/points/${p.id}`}>{w.points[p.key]}</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </main>
   );
 }

@@ -61,7 +61,7 @@ export default function LessonPage({ initial }: { initial: LessonView }) {
             face="alex"
             color="sky"
             title={w.lesson.writing}
-            text={w.lesson.writingLead(lesson.point)}
+            text={w.lesson.writingLead(w.points[lesson.point])}
           />
         ) : (
           <section className="blank">
@@ -124,6 +124,21 @@ export default function LessonPage({ initial }: { initial: LessonView }) {
         <p className="lead">{content.goal}</p>
         {last && <div className="actions">{play}</div>}
       </Split>
+
+      {lesson.fixes.length > 0 && (
+        <section>
+          <h2>{w.lesson.yours}</h2>
+          <ul className="redos">
+            {lesson.fixes.map((f) => (
+              <li key={f.said}>
+                <Redo before={f.said} after={f.better}>
+                  {f.why}
+                </Redo>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="ideas">
         {content.rules.map((rule, i) => {

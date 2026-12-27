@@ -14,6 +14,7 @@ import {
   titleOf,
   weekToReview,
 } from '@/lib/db';
+import { toWorkOn } from '@/lib/points';
 import { timeZone, words } from '@/lib/request';
 import { overallScore } from '@/lib/score';
 import { INTRO, partnerOf } from '@/lib/situations';
@@ -63,7 +64,7 @@ export default async function Page() {
   }
 
   const paused = talks.find((t) => t.status === 'ready' && t.spentMs > 0);
-  const point = listPoints(user.id).find((p) => p.state !== 'mastered');
+  const point = listPoints(user.id).find(toWorkOn);
   const zone = await timeZone();
   const today = callOfTheDay(user.id, zone);
   // One that was never rehearsed comes first.
@@ -105,7 +106,7 @@ export default async function Page() {
         )}
         {point && !due && (
           <li>
-            <Link href={`/lessons#point-${point.id}`}>
+            <Link href={`/lessons/points/${point.id}`}>
               <span className="avatar sun">
                 <Icon name="bulb" />
               </span>
@@ -113,7 +114,7 @@ export default async function Page() {
                 <span className="soft">
                   {point.state === 'to_check' ? w.home.readyToTry : w.home.helpMost}
                 </span>
-                <strong>{point.name}</strong>
+                <strong>{w.points[point.key]}</strong>
               </span>
             </Link>
           </li>

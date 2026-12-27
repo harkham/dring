@@ -105,10 +105,10 @@ export default async function Page({
             <h2>{w.week.solved}</h2>
             {week.solved.length ? (
               <ul className="kept">
-                {week.solved.map((name) => (
-                  <li key={name}>
+                {week.solved.map((key) => (
+                  <li key={key}>
                     <Icon name="check" />
-                    <span>{name}</span>
+                    <span>{w.points[key]}</span>
                   </li>
                 ))}
               </ul>
@@ -119,10 +119,10 @@ export default async function Page({
           <section>
             <h2>{w.week.returning}</h2>
             {week.returning ? (
-              <Link className="returning" href={`/lessons#point-${week.returning.id}`}>
+              <Link className="returning" href={`/lessons/points/${week.returning.id}`}>
                 <Icon name="again" />
                 <span>
-                  <strong>{week.returning.name}</strong>
+                  <strong>{w.points[week.returning.key]}</strong>
                   {w.week.times(week.returning.times)}
                 </span>
               </Link>

@@ -111,7 +111,11 @@ export default function Caller({
             <h1>{partner.name}</h1>
             <p>
               <strong>{listening && id !== CUSTOM ? w.call.story(partner.name) : title}.</strong>{' '}
-              {listening ? w.home.listenHint : point ? w.home.toWorkOn(point.name) : `${hint}.`}
+              {listening
+                ? w.home.listenHint
+                : point
+                  ? w.home.toWorkOn(w.points[point.key])
+                  : `${hint}.`}
             </p>
           </div>
           <p className="bubble" lang="en" key={id}>

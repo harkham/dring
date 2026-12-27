@@ -8,7 +8,7 @@ import { writeLesson } from '@/app/point-actions';
 import Say from '@/app/say';
 import Split from '@/app/split';
 import { place, useAction } from '@/app/use-action';
-import { normalizeAnswer } from '@/lib/answers';
+import { normalizeAnswer, withoutHint } from '@/lib/answers';
 import { api } from '@/lib/api';
 import { PASS } from '@/lib/points';
 import type { LessonView } from '@/lib/types';
@@ -27,7 +27,7 @@ export default function Exercises({
   const w = useWords();
   const [answer, setAnswer] = useState('');
   const [verdict, setVerdict] = useState<Verdict | null>(null);
-  const [good, setGood] = useState(0);
+  const [missed, setMissed] = useState<{ index: number; answer: string }[]>([]);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -36,12 +36,18 @@ export default function Exercises({
   const { busy, error: goError, go } = useAction();
   const exercise = exercises[index];
   const total = exercises.length;
+  const good = total - missed.length;
+
+  /** Out loud, nobody listens: the learner looks at the answer, then says whether they had it. */
+  const [shown, setShown] = useState(false);
+  const main = useRef<HTMLButtonElement>(null);
 
   // With a keyboard, Enter is enough to go on: answer, read the correction, continue.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each question and each answer moves the focus
   useEffect(() => {
     if (verdict) next.current?.focus();
-    else (input.current ?? sentence.current)?.focus();
-  }, [verdict]);
+    else (input.current ?? sentence.current ?? main.current)?.focus();
+  }, [verdict, shown, index]);
 
   const check = async (value: string) => {
     if (!value.trim() || checking || verdict) return;
@@ -51,7 +57,7 @@ export default function Exercises({
     try {
       const result = await api<Verdict>(`/lessons/${lesson.id}/check`, { index, answer: value });
       setVerdict(result);
-      if (result.correct) setGood((g) => g + 1);
+      if (!result.correct) setMissed((m) => [...m, { index, answer: value }]);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -62,11 +68,11 @@ export default function Exercises({
     e.preventDefault();
     void check(answer);
   };
-  const forward = async () => {
+  const forward = async (all = missed) => {
     setError('');
     if (index === total - 1) {
       try {
-        await api(`/lessons/${lesson.id}/attempt`, { good });
+        await api(`/lessons/${lesson.id}/attempt`, { missed: all });
       } catch (e) {
         return setError((e as Error).message);
       }
@@ -74,10 +80,12 @@ export default function Exercises({
     setIndex(index + 1);
     setAnswer('');
     setVerdict(null);
+    setShown(false);
   };
-  const restart = () => {
-    setIndex(0);
-    setGood(0);
+  const judge = (had: boolean) => {
+    const all = had ? missed : [...missed.filter((m) => m.index !== index), { index, answer: '' }];
+    setMissed(all);
+    void forward(all);
   };
 
   if (!exercise) {
@@ -113,8 +121,13 @@ export default function Exercises({
                 <button type="button" className="go" onClick={onLeave}>
                   {w.lesson.back}
                 </button>
-                <button type="button" className="tonal" onClick={restart}>
-                  {w.lesson.playAgain}
+                <button
+                  type="button"
+                  className="tonal"
+                  disabled={busy}
+                  onClick={() => go(() => writeLesson(lesson.pointId))}
+                >
+                  {busy ? w.lessons.opening : w.lesson.moreOnMissed}
                 </button>
               </>
             )}
@@ -131,12 +144,13 @@ export default function Exercises({
 
   const [before, after] = exercise.sentence.split('___');
   const expected = exercise.answers[0];
+  const spoken = exercise.type === 'speak';
   const full =
-    exercise.type === 'write'
+    exercise.type === 'write' || spoken
       ? expected
       : after === undefined
         ? ''
-        : exercise.sentence.replace('___', expected).replace(/\s*\([^)]*\)\s*$/, '');
+        : withoutHint(exercise.sentence).replace('___', expected);
   return (
     <main className="page exercise">
       <div className="steps">
@@ -166,7 +180,7 @@ export default function Exercises({
             {after}
           </p>
         ) : (
-          <p className="sentence" lang={exercise.type === 'write' ? undefined : 'en'}>
+          <p className="sentence" lang={exercise.type === 'write' || spoken ? undefined : 'en'}>
             {after === undefined ? (
               exercise.sentence
             ) : (
@@ -216,7 +230,8 @@ export default function Exercises({
             />
           </label>
         )}
-        {!verdict && exercise.type !== 'choice' && (
+        {spoken && !shown && <p className="soft">{w.review.aloud}</p>}
+        {!verdict && exercise.type !== 'choice' && !spoken && (
           <div className="actions">
             <button type="submit" className="go" disabled={!answer.trim() || checking}>
               {checking ? w.lesson.checking : w.lesson.check}
@@ -226,8 +241,31 @@ export default function Exercises({
       </form>
       <div
         role="status"
-        className={verdict ? `answered ${verdict.correct ? 'mint' : 'sun'}` : undefined}
+        className={
+          verdict
+            ? `answered ${verdict.correct ? 'mint' : 'sun'}`
+            : shown
+              ? 'answered mint'
+              : undefined
+        }
       >
+        {shown && (
+          <>
+            <Face name="alex" mood={0.7} />
+            <div>
+              <div className="react aloud">
+                <p lang="en">{expected}</p>
+                <Say text={expected} />
+              </div>
+              {exercise.answers.length > 1 && (
+                <p>
+                  {w.lesson.also} <span lang="en">{exercise.answers[1]}</span>
+                </p>
+              )}
+              <p>{exercise.explanation}</p>
+            </div>
+          </>
+        )}
         {verdict && (
           <>
             <Face name="alex" mood={verdict.correct ? 1 : -0.2} />
@@ -243,12 +281,30 @@ export default function Exercises({
               )}
               <p>{verdict.remark}</p>
             </div>
-            <button type="button" ref={next} className="go" onClick={forward}>
+            <button type="button" ref={next} className="go" onClick={() => forward()}>
               {index === total - 1 ? w.lesson.result : w.lesson.next}
             </button>
           </>
         )}
       </div>
+      {spoken && (
+        <div className="judge">
+          {shown ? (
+            <>
+              <button type="button" className="tonal" onClick={() => judge(false)}>
+                {w.review.notYet}
+              </button>
+              <button type="button" className="go" ref={main} onClick={() => judge(true)}>
+                {w.review.knew}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="go" ref={main} onClick={() => setShown(true)}>
+              {w.review.show}
+            </button>
+          )}
+        </div>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}

@@ -16,7 +16,8 @@ async function mine(params: Props['params']) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const lesson = await mine(params);
-  return { title: lesson ? toLessonView(lesson).point : (await words()).lesson.title };
+  const w = await words();
+  return { title: lesson ? w.points[toLessonView(lesson).point] : w.lesson.title };
 }
 
 export default async function Page({ params }: Props) {

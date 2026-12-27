@@ -61,7 +61,7 @@ async function remind(r: Reminder, now: number) {
   const partner = partnerOf(levelOf(r.userId) ? today.situation : 'chat');
   const message = {
     title: w.reminder.title(partner.name),
-    body: today.point ? w.reminder.about(today.point.name) : w.reminder.body,
+    body: today.point ? w.reminder.about(w.points[today.point.key]) : w.reminder.body,
   };
   const { publicKey, privateKey } = pushKeys();
   try {

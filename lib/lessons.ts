@@ -1,9 +1,10 @@
-import { cleanLesson, isRight } from './answers.ts';
-import { askJson } from './codex.ts';
+import { cleanLesson, isRight, type LessonProof, proofLesson } from './answers.ts';
+import { askJson, secondReading } from './codex.ts';
 import {
   createLesson,
   getLesson,
   getPoint,
+  lastMissed,
   lessonsOf,
   levelOf,
   ownerOfPoint,
@@ -13,9 +14,17 @@ import {
 } from './db.ts';
 import { type ErrorKey, UserError } from './errors.ts';
 import type { Language } from './language.ts';
-import { checkPrompt, checkSchema, lessonPrompt, lessonSchema } from './prompts.ts';
+import {
+  checkPrompt,
+  checkSchema,
+  lessonPrompt,
+  lessonProofPrompt,
+  lessonProofSchema,
+  lessonSchema,
+} from './prompts.ts';
 import { messageOf } from './talks.ts';
 import type { LessonContent } from './types.ts';
+import { wordsIn } from './words/index.ts';
 import { spaced } from './words/spaced.ts';
 
 const store = globalThis as unknown as { dringLessons?: Set<string> };
@@ -29,25 +38,33 @@ export function recoverLesson(id: string) {
 
 async function write(id: string, language: Language) {
   const { pointId } = getLesson(id)!;
-  const point = getPoint(pointId)!;
+  const { key } = getPoint(pointId)!;
   const done = lessonsOf(pointId)
     .flatMap((l) => l.content?.exercises.map((e) => e.sentence) ?? [])
     .slice(0, 40);
   jobs.add(id);
   updateLesson(id, { status: 'writing' });
   try {
-    const content = await askJson<LessonContent>(
+    const draft = await askJson<LessonContent>(
       lessonPrompt(
-        point,
-        pointNotes(pointId),
-        pointFixes(pointId),
+        {
+          key,
+          notes: pointNotes(pointId),
+          fixes: pointFixes(pointId),
+          done,
+          missed: lastMissed(pointId),
+        },
         levelOf(ownerOfPoint(pointId)!) ?? 'B1',
-        done,
         language,
       ),
       lessonSchema,
       'medium',
     );
+    const proof = await secondReading<LessonProof>(
+      lessonProofPrompt(key, draft),
+      lessonProofSchema,
+    );
+    const content = proof ? proofLesson(draft, proof) : draft;
     updateLesson(id, {
       status: 'ready',
       content: language === 'fr' ? spaced(cleanLesson(content)) : cleanLesson(content),
@@ -87,7 +104,7 @@ export async function checkAnswer(
   if (exercise.type !== 'write' || !answer.trim())
     return { correct: false, remark: exercise.explanation };
   return askJson(
-    checkPrompt(getPoint(lesson.pointId)!.name, exercise, answer, language),
+    checkPrompt(wordsIn('en').points[getPoint(lesson.pointId)!.key], exercise, answer, language),
     checkSchema,
     'low',
   );

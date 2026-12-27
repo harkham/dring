@@ -1,4 +1,4 @@
-import { askJson, codex } from './codex.ts';
+import { askJson, codex, secondReading } from './codex.ts';
 import {
   addMessage,
   addSpentTime,
@@ -10,6 +10,7 @@ import {
   listPoints,
   memoriesOf,
   phrasesToUse,
+  pointFixes,
   saveReplay,
   saveReport,
   setTalkStatus,
@@ -21,6 +22,8 @@ import type { Language } from './language.ts';
 import {
   cues,
   partnerPrompt,
+  proofPrompt,
+  proofSchema,
   replayPrompt,
   replaySchema,
   reportPrompt,
@@ -28,8 +31,8 @@ import {
   storySchema,
 } from './prompts.ts';
 import { readQuota } from './quota.ts';
-import { cleanReport } from './report.ts';
-import type { Message, Replay, Report } from './types.ts';
+import { applyProof, cleanReport, groundReport, type Proof, type RawReport } from './report.ts';
+import type { Message, Replay } from './types.ts';
 import { wordsIn } from './words/index.ts';
 import { spaced } from './words/spaced.ts';
 
@@ -93,18 +96,21 @@ async function writeReplay(id: string, language: Language) {
 async function writeReport(id: string, language: Language) {
   const talk = getTalk(id)!;
   const messages = getMessages(id);
-  const known = listPoints(talk.userId)
-    .map((p) => p.name)
-    .slice(0, 60);
+  const known = listPoints(talk.userId).flatMap((p) => (p.seen ? [p.key] : []));
   jobs.add(id);
   try {
     if (talk.replayOf) return await writeReplay(id, language);
-    const report = await askJson<Report>(
+    const raw = await askJson<RawReport>(
       reportPrompt(talk, titleOf(talk, wordsIn('en')), messages, known, language),
       talk.mode === 'listen' ? storySchema : reportSchema,
       'high',
     );
-    const clean = cleanReport(report, messages, known);
+    const draft = groundReport(raw, messages);
+    const proof =
+      draft.corrections.length || draft.used.length
+        ? await secondReading<Proof>(proofPrompt(draft, messages), proofSchema)
+        : null;
+    const clean = cleanReport(proof ? applyProof(draft, proof) : draft, messages, known);
     saveReport(id, language === 'fr' ? spaced(clean) : clean);
   } catch (e) {
     setTalkStatus(id, 'report_failed', messageOf(e));
@@ -180,8 +186,11 @@ export async function startVoice(
 
   const point = talk.pointId ? getPoint(talk.pointId) : null;
   const practice = point && {
-    name: point.name,
+    name: wordsIn('en').points[point.key],
     latest: point.latest,
+    fixes: pointFixes(point.id)
+      .slice(0, 4)
+      .map(({ said, better }) => ({ said, better })),
     mission: lessonsOf(point.id).find((l) => l.content)?.content?.mission ?? null,
   };
   const brief = talk.briefId ? (getBrief(talk.briefId)?.content ?? null) : null;

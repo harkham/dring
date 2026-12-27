@@ -19,10 +19,26 @@ export async function POST(req: Request, { params }: Ctx) {
         await language(),
       );
     if (action === 'attempt') {
-      const total = lesson.content?.exercises.length ?? 0;
-      if (!total || !Number.isInteger(body.good) || body.good < 0 || body.good > total)
+      const exercises = lesson.content?.exercises ?? [];
+      const missed: { index: number; answer: string }[] = Array.isArray(body.missed)
+        ? body.missed
+        : [];
+      const indexes = new Set(missed.map((m) => m?.index));
+      if (
+        !exercises.length ||
+        indexes.size < missed.length ||
+        [...indexes].some((i) => !exercises[i])
+      )
         throw new UserError('badRequest');
-      return addAttempt(id, body.good, total);
+      return addAttempt(
+        id,
+        exercises.length,
+        missed.map(({ index, answer }) => ({
+          sentence: exercises[index].sentence,
+          answer: String(answer ?? '').slice(0, 500),
+          expected: exercises[index].answers[0],
+        })),
+      );
     }
     throw new UserError('badRequest');
   });

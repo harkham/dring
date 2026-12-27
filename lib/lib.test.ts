@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cleanLesson, isRight } from './answers.ts';
+import { cleanLesson, isRight, proofLesson } from './answers.ts';
 import { cleanBrief } from './briefs.ts';
 import { cardsOf, nextStep, placed, used } from './cards.ts';
 import { mayEnter, readConfig } from './config.ts';
@@ -9,11 +9,12 @@ import { parseLanguage } from './language.ts';
 import { type Event, pointState } from './points.ts';
 import { isPushService } from './push.ts';
 import { quotaFrom } from './quota.ts';
-import { cleanReport } from './report.ts';
+import { applyProof, cleanReport, groundReport, type RawReport } from './report.ts';
 import { cefrOf, countWords, overallScore, partnerLevel } from './score.ts';
+import { goalFrom } from './syllabus.ts';
 import { dateIn, hourIn, pickToday } from './today.ts';
 import { mergeTurns } from './turns.ts';
-import type { Exercise, LessonContent, Message, Report } from './types.ts';
+import type { Exercise, LessonContent, Message } from './types.ts';
 import { addDays, mondayOf, weekAsked } from './week.ts';
 import { wordsIn } from './words/index.ts';
 import { spaced } from './words/spaced.ts';
@@ -24,13 +25,13 @@ const messages = [
   { role: 'assistant' as const, text: 'How long have you been here?' },
   { role: 'user' as const, text: long },
 ];
-const report = (patch: Partial<Report> = {}): Report => ({
+const report = (patch: Partial<RawReport> = {}): RawReport => ({
   verdict: '',
   summary: '',
   strengths: [],
   corrections: [],
   weakPoints: [],
-  mastered: [],
+  used: [],
   phrases: [],
   criteria: [
     { key: 'grammar', score: 5, detail: '' },
@@ -38,17 +39,19 @@ const report = (patch: Partial<Report> = {}): Report => ({
   ],
   ...patch,
 });
-const fix = (said: string, better: string) => ({
+const fix = (said: string, better: string, point = 'none') => ({
   said,
   better,
   why: '',
   category: 'grammar' as const,
+  point,
 });
+const marked = (raw: RawReport) => cleanReport(raw, messages, []);
 
 test('the score is weighted, and missing without grammar or vocabulary', () => {
   assert.equal(overallScore(cleanReport(report(), messages, [])), 55);
   assert.equal(
-    overallScore(report({ criteria: [{ key: 'grammar', score: 5, detail: '' }] })),
+    overallScore(marked(report({ criteria: [{ key: 'grammar', score: 5, detail: '' }] }))),
     null,
   );
   assert.equal(overallScore(null), null);
@@ -65,18 +68,18 @@ test('the level follows the score', () => {
     'C2',
   ]);
 });
-test('no score and no opinion on weak points when the call is too short', () => {
+test('no score and no opinion on any point when the call is too short', () => {
   const short = [{ role: 'user' as const, text: "Hello, I'm fine." }];
   const r = cleanReport(
     report({
-      weakPoints: [{ name: 'Articles', category: 'grammar', detail: '' }],
-      mastered: ['Tenses'],
+      corrections: [fix("I'm fine", "I'm good", 'be-have')],
+      used: [{ point: 'be-have', quotes: ["I'm fine"] }],
     }),
     short,
-    ['Tenses'],
+    [],
   );
   assert.ok(r.criteria.every((c) => c.score === null));
-  assert.deepEqual([r.weakPoints, r.mastered], [[], []]);
+  assert.deepEqual([r.weakPoints, r.used], [[], []]);
   assert.equal(countWords("Hello, I'm fine."), 3);
 });
 test('drops corrections that are made up, useless, repeated or about the partner', () => {
@@ -98,21 +101,98 @@ test('drops corrections that are made up, useless, repeated or about the partner
     ['I am working here since three years'],
   );
 });
-test('a known point keeps its name and cannot be both missed and mastered', () => {
-  const weak = (name: string) => ({ name, category: 'grammar' as const, detail: '' });
-  const r = cleanReport(
+test('weak points are counted from the corrections, whatever the AI says', () => {
+  const r = marked(
     report({
-      weakPoints: [weak('for or since'), weak('For or “since”')],
-      mastered: ['For or “since”', 'Articles', 'Unknown'],
+      corrections: [
+        fix('are really nice with me', 'are really nice to me', 'adjective-prepositions'),
+        fix('I am working here', 'I have been working here', 'for-since'),
+        fix('since three years', 'for three years', 'for-since'),
+        fix('I like it', 'I love it', 'made-up'),
+      ],
+      weakPoints: [
+        { point: 'for-since', detail: ' Three years is a length. ', situation: 'chat' },
+        { point: 'articles', detail: 'No correction shows it.', situation: 'chat' },
+      ],
     }),
-    messages,
-    ['For or “since”', 'Articles'],
+  );
+  assert.deepEqual(r.weakPoints, [
+    { key: 'for-since', times: 2, detail: 'Three years is a length.', situation: 'chat' },
+    { key: 'adjective-prepositions', times: 1, detail: '', situation: undefined },
+  ]);
+  assert.deepEqual(
+    r.corrections.map((c) => c.point),
+    ['adjective-prepositions', 'for-since', 'for-since', undefined],
+  );
+});
+test('a point used well needs a real sentence, and two when it has already caused trouble', () => {
+  const used = (point: string, ...quotes: string[]) => ({ point, quotes });
+  const raw = report({
+    corrections: [fix('since three years', 'for three years', 'for-since')],
+    used: [
+      used('linking-ideas', 'so I want to stay', 'So I want to stay.'),
+      used('ing-or-to', 'I want to stay', 'to learn more things'),
+      used('much-many', 'I like it very much'),
+      used('for-since', 'for a long time', 'I like it very much'),
+      used('articles', 'an apple'),
+    ],
+  });
+  assert.deepEqual(
+    marked(raw).used.map((u) => u.key),
+    ['linking-ideas', 'ing-or-to', 'much-many'],
   );
   assert.deepEqual(
-    r.weakPoints.map((p) => p.name),
-    ['For or “since”'],
+    cleanReport(raw, messages, ['linking-ideas', 'ing-or-to']).used.map((u) => u.key),
+    ['ing-or-to', 'much-many'],
   );
-  assert.deepEqual(r.mastered, ['Articles']);
+});
+test('the second reading drops what is wrong and moves a correction to its real point', () => {
+  const draft = groundReport(
+    report({
+      corrections: [
+        fix('never said', 'x', 'articles'),
+        fix('since three years', 'for three years', 'time-prepositions'),
+        fix('I like it very much', 'I like it a lot', 'much-many'),
+      ],
+      used: [{ point: 'articles', quotes: ['a long time'] }],
+    }),
+    messages,
+  );
+  const r = applyProof(draft, {
+    corrections: [
+      { ok: true, point: 'for-since' },
+      { ok: false, point: 'none' },
+    ],
+    used: [{ ok: false }],
+  });
+  assert.deepEqual(
+    r.corrections.map((c) => c.point),
+    ['for-since'],
+  );
+  assert.deepEqual(r.used, []);
+  // An answer cut short changes nothing.
+  assert.equal(applyProof(draft, { corrections: [], used: [] }).corrections.length, 2);
+});
+test('the next level: what is left from below first, then what was never heard', () => {
+  const goal = goalFrom('A2', [
+    { id: 1, key: 'for-since', state: 'mastered' },
+    { id: 2, key: 'modals', state: 'noticed' },
+    { id: 3, key: 'articles', state: 'learning' },
+    { id: 4, key: 'questions', state: 'noticed' },
+    { id: 5, key: 'passive', state: 'learning' },
+  ]);
+  assert.deepEqual([goal.level, goal.ok], ['B1', 1]);
+  assert.deepEqual(
+    goal.steps.slice(0, 3).map((s) => [s.key, s.state]),
+    [
+      ['articles', 'work'],
+      ['modals', 'work'],
+      ['present-perfect', 'new'],
+    ],
+  );
+  assert.equal(goal.steps.at(-1)?.key, 'for-since');
+  assert.equal(goal.steps.length, goal.total + 1);
+  assert.equal(goalFrom('C2', []).level, 'C1');
 });
 test('compares two sentences word by word', () => {
   assert.deepEqual(diffWords('I am here since three years', 'I have been here for three years.'), [
@@ -130,7 +210,8 @@ test('compares two sentences word by word', () => {
   ]);
 });
 test('a point is only mastered by speaking', () => {
-  const talk = (at: number, ok: boolean): Event => ({ kind: 'talk', at, ok });
+  const talk = (at: number, ok: boolean, times = 2): Event =>
+    ok ? { kind: 'talk', at, ok } : { kind: 'talk', at, ok, times };
   const lesson = (at: number, score: number): Event => ({ kind: 'lesson', at, score });
   assert.equal(pointState([talk(1, false), lesson(2, 0.5)]), 'learning');
   assert.equal(pointState([lesson(2, 0.9), talk(1, false)]), 'to_check');
@@ -140,6 +221,13 @@ test('a point is only mastered by speaking', () => {
     'mastered',
   );
   assert.equal(pointState([talk(1, false), lesson(2, 0.9), talk(3, false)]), 'learning');
+});
+test('one mistake is a slip, two are a habit', () => {
+  const wrong = (at: number, times: number): Event => ({ kind: 'talk', at, ok: false, times });
+  assert.equal(pointState([wrong(1, 1)]), 'noticed');
+  assert.equal(pointState([wrong(1, 2)]), 'learning');
+  assert.equal(pointState([wrong(1, 1), wrong(2, 1)]), 'learning');
+  assert.equal(pointState([wrong(1, 1), { kind: 'talk', at: 2, ok: true }]), 'mastered');
 });
 
 const exercise = (patch: Partial<Exercise>): Exercise => ({
@@ -177,11 +265,54 @@ test('drops exercises without a clear answer and keeps the right option', () => 
     exercise({ type: 'choice', options: ['a', 'b'], answers: ['c'] }),
     exercise({ answers: [] }),
   ];
-  const cleaned = cleanLesson(lesson([ok, ...bad, ok, { ...ok, sentence: 'I _____' }]), () => 0);
-  assert.equal(cleaned.exercises.length, 3);
-  assert.equal(cleaned.exercises[2].sentence, 'I ___');
+  const five = [ok, ok, ok, ok, { ...ok, sentence: 'I _____' }];
+  const cleaned = cleanLesson(lesson([...bad, ...five]), () => 0);
+  assert.equal(cleaned.exercises.length, 5);
+  assert.equal(cleaned.exercises[4].sentence, 'I ___');
   assert.deepEqual([...cleaned.exercises[0].options].sort(), ['am', 'are', 'is']);
   assert.throws(() => cleanLesson(lesson([ok, ...bad])));
+});
+test('a lesson loses the questions that a second reader answers differently', () => {
+  const choice = exercise({ type: 'choice', options: ['for', 'since', 'in'], answers: ['for'] });
+  const gap = exercise({ type: 'gap', sentence: 'I ___ here (be).', answers: ['have been'] });
+  const speak = exercise({ type: 'speak', answers: ['I’ve been here', 'I am here since'] });
+  const rule = { title: '', text: '', examples: [] };
+  const content = {
+    rules: [rule, { ...rule, title: 'false' }, { ...rule, title: 'unclear' }],
+    exercises: [choice, choice, gap, gap, speak, speak],
+  } as unknown as LessonContent;
+  const solutions = [
+    ['For'],
+    ['for', 'in'],
+    ["I've been here", 'was'],
+    ['am'],
+    ["I've been here."],
+    [],
+  ].map((right) => ({ right }));
+  const read = proofLesson(content, {
+    rules: [
+      { verdict: 'keep', text: null },
+      { verdict: 'drop', text: null },
+      { verdict: 'rewrite', text: 'Clear.' },
+    ],
+    solutions,
+  });
+  assert.deepEqual(
+    read.rules.map((r) => [r.title, r.text]),
+    [
+      ['', ''],
+      ['unclear', 'Clear.'],
+    ],
+  );
+  assert.deepEqual(
+    read.exercises.map((e) => [e.type, e.answers]),
+    [
+      ['choice', ['for']],
+      ['gap', ['have been', 'was']],
+      ['speak', ['I’ve been here']],
+    ],
+  );
+  assert.equal(proofLesson(content, { rules: [], solutions: [] }).exercises.length, 6);
 });
 test('a "Mmm" from the partner does not cut the sentence in two', () => {
   const [you, them] = ['user' as const, 'assistant' as const];
@@ -210,15 +341,17 @@ test('a "Mmm" from the partner does not cut the sentence in two', () => {
 });
 test('partners adapt to the last three reports, comprehension included', () => {
   const marks = (speak: number, hear: number | null) =>
-    report({
-      criteria: [
-        { key: 'grammar', score: speak, detail: '' },
-        { key: 'vocabulary', score: speak, detail: '' },
-        { key: 'comprehension', score: hear, detail: '' },
-      ],
-    });
+    marked(
+      report({
+        criteria: [
+          { key: 'grammar', score: speak, detail: '' },
+          { key: 'vocabulary', score: speak, detail: '' },
+          { key: 'comprehension', score: hear, detail: '' },
+        ],
+      }),
+    );
   assert.equal(partnerLevel([]), null);
-  assert.equal(partnerLevel([null, report({ criteria: [] })]), null);
+  assert.equal(partnerLevel([null, marked(report({ criteria: [] }))]), null);
   assert.equal(partnerLevel([marks(4, null)]), 'A2');
   assert.equal(partnerLevel([marks(4, 8)]), 'B1');
   assert.equal(partnerLevel([marks(10, 10)]), 'C1');
@@ -278,16 +411,22 @@ test('a card comes back later each time it is known, and tomorrow when it is not
   assert.equal(days(2, false), 1);
   assert.equal(nextStep(2, false, 0).step, 0);
 });
-test('a report gives a few cards, the first ones', () => {
+test('a report gives a few cards, first those that no lesson will take care of', () => {
+  const { corrections: _, ...rest } = marked(report());
   const cards = cardsOf(
-    report({
-      corrections: ['a', 'b', 'c', 'd', 'e'].map((s) => fix(s, `${s}!`)),
+    {
+      ...rest,
+      corrections: ['a', 'b', 'c', 'd', 'e', 'f'].map((s) => ({
+        ...fix(s, `${s}!`),
+        point: s < 'c' ? ('articles' as const) : undefined,
+      })),
       phrases: ['p', 'q'].map((text) => ({ text, meaning: 'm', example: 'e' })),
-    }),
+    },
+    ['articles'],
   );
   assert.deepEqual(
     cards.map((c) => c.back),
-    ['a!', 'b!', 'c!', 'd!', 'p', 'q'],
+    ['c!', 'd!', 'e!', 'f!', 'a!', 'p', 'q'],
   );
 });
 test('a phrase counts once it is said, by the learner', () => {
@@ -307,9 +446,10 @@ test('a correction counts once every changed piece is said, the rest being free'
 });
 test('the call of the day changes with the date and leaves out what is mastered', () => {
   const points = [
-    { id: 1, name: 'Past', state: 'learning' as const, situation: 'chat' as const },
-    { id: 2, name: 'Articles', state: 'learning' as const, situation: null },
-    { id: 3, name: 'Questions', state: 'mastered' as const, situation: null },
+    { id: 1, key: 'past-simple' as const, state: 'learning' as const, situation: 'chat' as const },
+    { id: 2, key: 'articles' as const, state: 'to_check' as const, situation: null },
+    { id: 3, key: 'questions' as const, state: 'mastered' as const, situation: null },
+    { id: 4, key: 'modals' as const, state: 'noticed' as const, situation: null },
   ];
   const on = (date: string) => pickToday(date, points, 'debate').point?.id;
   assert.equal(on('2026-12-27'), on('2026-12-27'));
@@ -335,11 +475,11 @@ test('reminders only go to the services of browser makers', () => {
     assert.ok(!isPushService(url), url);
 });
 test('a report remembers a few things, and only known situations', () => {
-  const point = { name: 'Past', category: 'grammar' as const, detail: '' };
   const r = cleanReport(
     report({
       memory: [' Has a dog. ', '', 'b', 'c', 'd', 'e'],
-      weakPoints: [{ ...point, situation: 'moon' }],
+      corrections: [fix('since three years', 'for three years', 'for-since')],
+      weakPoints: [{ point: 'for-since', detail: '', situation: 'moon' }],
     }),
     messages,
     [],

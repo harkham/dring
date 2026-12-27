@@ -5,9 +5,11 @@ import Icon from '@/app/pictogram';
 import Split from '@/app/split';
 import { requireUser } from '@/lib/auth';
 import { levelOf, listPoints, listTalks, titleOf, weekOf } from '@/lib/db';
+import { isHabit } from '@/lib/points';
 import { timeZone, words } from '@/lib/request';
 import { cefrOf, overallScore } from '@/lib/score';
 import { partnerOf } from '@/lib/situations';
+import { goalFrom } from '@/lib/syllabus';
 import { dateIn } from '@/lib/today';
 import { criteria } from '@/lib/types';
 import { mondayOf } from '@/lib/week';
@@ -35,7 +37,8 @@ export default async function Page() {
     title: `${partnerOf(t.situation).name}, ${titleOf(t, w)}`,
     score: score!,
   }));
-  const solved = listPoints(user.id).filter((p) => p.state === 'mastered').length;
+  const points = listPoints(user.id);
+  const solved = points.filter((p) => isHabit(p) && p.state === 'mastered').length;
   const minutes = Math.round(talks.reduce((n, t) => n + t.spentMs, 0) / 60_000);
   const [first, last] = [dots[0], dots.at(-1)];
   const level = levelOf(user.id);
@@ -65,6 +68,7 @@ export default async function Page() {
   const zone = await timeZone();
   const week = weekOf(user.id, mondayOf(dateIn(zone, Date.now())), zone);
   const gained = last.score - first.score;
+  const goal = goalFrom(cefrOf(last.score), points);
   return (
     <main className="page">
       <Split
@@ -106,6 +110,28 @@ export default async function Page() {
           <Curve dots={dots} />
         </section>
       )}
+      <section>
+        <h2>{w.progress.goal(goal.level)}</h2>
+        <p className="soft under">{w.progress.goalLead(goal.ok, goal.total)}</p>
+        <ul className="goal">
+          {goal.steps.map(({ key, id, state }) => (
+            <li key={key} className={state}>
+              <Icon name={state === 'ok' ? 'check' : state === 'work' ? 'again' : 'ahead'} />
+              <span>
+                {id ? <Link href={`/lessons/points/${id}`}>{w.points[key]}</Link> : w.points[key]}
+                <span className="sr">, {w.progress.steps[state]}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="legend soft">
+          {(['work', 'new', 'ok'] as const).map((state) => (
+            <span key={state} className={state}>
+              {w.progress.steps[state]}
+            </span>
+          ))}
+        </p>
+      </section>
       <section>
         <h2>{w.progress.detail}</h2>
         <ul className="criteria">

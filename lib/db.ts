@@ -4,7 +4,7 @@ import { normalizeAnswer } from './answers.ts';
 import { cardsOf, nextStep, placed, used } from './cards.ts';
 import { dataDir } from './config.ts';
 import type { Language } from './language.ts';
-import { byPriority, type Event, pointState } from './points.ts';
+import { byPriority, type Event, isHabit, pointState } from './points.ts';
 import { normalize } from './report.ts';
 import { countWords, overallScore, partnerLevel } from './score.ts';
 import {
@@ -16,22 +16,25 @@ import {
   type SituationId,
   situations,
 } from './situations.ts';
+import { isPointKey, type PointKey } from './syllabus.ts';
 import { dateIn, pickToday } from './today.ts';
 import { mergeTurns } from './turns.ts';
 import type {
   Brief,
   BriefView,
   Card,
-  Category,
+  Fix,
   Lesson,
   LessonView,
   Level,
   Message,
+  Miss,
   Mode,
   Point,
   Replay,
   Report,
   Scene,
+  Step,
   Talk,
   TalkView,
 } from './types.ts';
@@ -40,12 +43,20 @@ import type { Words } from './words/en.ts';
 
 function open() {
   const db = new DatabaseSync(join(dataDir(), 'dring.db'));
+  const has = (table: string, column: string) =>
+    !!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`).get(column);
+  // Until 0.4, points had free names, which cannot be matched with the list of lib/syllabus.ts. They start over.
+  if (has('points', 'name'))
+    db.exec(
+      'DROP TABLE attempts; DROP TABLE lessons; DROP TABLE observations; UPDATE talks SET pointId=NULL; DROP TABLE points',
+    );
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 3000;
     CREATE TABLE IF NOT EXISTS points (
-      id INTEGER PRIMARY KEY, userId TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL, createdAt INTEGER NOT NULL
+      id INTEGER PRIMARY KEY, userId TEXT NOT NULL, key TEXT NOT NULL, situation TEXT, createdAt INTEGER NOT NULL,
+      UNIQUE (userId, key)
     );
     CREATE TABLE IF NOT EXISTS talks (
       id TEXT PRIMARY KEY, userId TEXT NOT NULL, createdAt INTEGER NOT NULL, situation TEXT NOT NULL, topic TEXT NOT NULL,
@@ -58,7 +69,7 @@ function open() {
     );
     CREATE TABLE IF NOT EXISTS observations (
       talkId TEXT NOT NULL REFERENCES talks(id) ON DELETE CASCADE, pointId INTEGER NOT NULL REFERENCES points(id) ON DELETE CASCADE,
-      ok INTEGER NOT NULL, note TEXT NOT NULL, PRIMARY KEY (talkId, pointId)
+      times INTEGER NOT NULL, note TEXT NOT NULL, PRIMARY KEY (talkId, pointId)
     );
     CREATE TABLE IF NOT EXISTS lessons (
       id TEXT PRIMARY KEY, pointId INTEGER NOT NULL REFERENCES points(id) ON DELETE CASCADE,
@@ -66,7 +77,7 @@ function open() {
     );
     CREATE TABLE IF NOT EXISTS attempts (
       id INTEGER PRIMARY KEY, lessonId TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
-      at INTEGER NOT NULL, good INTEGER NOT NULL, total INTEGER NOT NULL
+      at INTEGER NOT NULL, good INTEGER NOT NULL, total INTEGER NOT NULL, missed TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS settings (userId TEXT PRIMARY KEY, level TEXT);
     CREATE TABLE IF NOT EXISTS cards (
@@ -90,14 +101,10 @@ function open() {
   `);
   // Columns added after the first versions.
   const add = (table: string, column: string, type: string) => {
-    const known = db
-      .prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`)
-      .get(column);
-    if (!known) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    if (!has(table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   };
   add('talks', 'replayOf', 'TEXT REFERENCES talks(id) ON DELETE CASCADE');
   add('talks', 'replay', 'TEXT');
-  add('points', 'situation', 'TEXT');
   add('talks', 'mode', "TEXT NOT NULL DEFAULT 'talk'");
   add('talks', 'briefId', 'TEXT REFERENCES briefs(id) ON DELETE SET NULL');
   add('cards', 'knownAt', 'INTEGER');
@@ -138,10 +145,20 @@ export function setLevel(userId: string, level: Level) {
 
 /* Calls */
 
+/** Reports written before the list of points have none: what they named freely is left out. */
+function parseReport(json: string): Report {
+  const report = JSON.parse(json);
+  return {
+    ...report,
+    weakPoints: report.weakPoints.filter((p: { key?: string }) => isPointKey(p.key)),
+    used: report.used ?? [],
+  };
+}
+
 const parseTalk = (row: Record<string, unknown>) =>
   ({
     ...row,
-    report: row.report ? JSON.parse(row.report as string) : null,
+    report: row.report ? parseReport(row.report as string) : null,
     replay: row.replay ? JSON.parse(row.replay as string) : null,
   }) as Talk;
 
@@ -211,7 +228,7 @@ export const getMessages = (id: string) =>
     db().prepare('SELECT role, text FROM messages WHERE talkId=? ORDER BY id').all(id) as Message[],
   );
 
-/** Saves the report and what it says about each weak point, all at once. */
+/** Saves the report and what it says about each point, all at once. */
 export function saveReport(id: string, report: Report) {
   const d = db();
   d.exec('BEGIN IMMEDIATE');
@@ -225,30 +242,19 @@ export function saveReport(id: string, report: Report) {
       id,
     );
     d.prepare('DELETE FROM observations WHERE talkId=?').run(id);
-    const known = d.prepare('SELECT id, name FROM points WHERE userId=?').all(userId) as {
-      id: number;
-      name: string;
-    }[];
-    const find = (name: string) => known.find((p) => normalize(p.name) === normalize(name))?.id;
+    const pointId = (key: PointKey, situation?: string) =>
+      d
+        .prepare(
+          'INSERT INTO points (userId, key, situation, createdAt) VALUES (?,?,?,?) ON CONFLICT(userId, key) DO UPDATE SET situation=COALESCE(excluded.situation, situation) RETURNING id',
+        )
+        .get(userId, key, situation ?? null, Date.now())!.id as number;
+    // "times": the number of mistakes, and 0 when the point was used correctly.
     const observe = d.prepare(
-      'INSERT OR REPLACE INTO observations (talkId, pointId, ok, note) VALUES (?,?,?,?)',
+      'INSERT INTO observations (talkId, pointId, times, note) VALUES (?,?,?,?)',
     );
-    const suits = d.prepare('UPDATE points SET situation=? WHERE id=?');
-    for (const p of report.weakPoints) {
-      const pointId =
-        find(p.name) ??
-        Number(
-          d
-            .prepare('INSERT INTO points (userId, name, category, createdAt) VALUES (?,?,?,?)')
-            .run(userId, p.name, p.category, Date.now()).lastInsertRowid,
-        );
-      observe.run(id, pointId, 0, p.detail);
-      if (p.situation) suits.run(p.situation, pointId);
-    }
-    for (const name of report.mastered) {
-      const pointId = find(name);
-      if (pointId) observe.run(id, pointId, 1, '');
-    }
+    for (const p of report.weakPoints)
+      observe.run(id, pointId(p.key, p.situation), p.times, p.detail);
+    for (const p of report.used) observe.run(id, pointId(p.key), 0, '');
     const now = Date.now();
     // A phrase used in a real call counts as a successful review.
     const messages = getMessages(id);
@@ -259,7 +265,8 @@ export function saveReport(id: string, report: Report) {
     const keep = d.prepare(
       'INSERT INTO cards (userId, talkId, key, kind, front, back, note, dueAt) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(userId, key) DO UPDATE SET step=0, dueAt=excluded.dueAt',
     );
-    for (const c of cardsOf(report))
+    const habits = listPoints(userId).flatMap((p) => (p.state === 'noticed' ? [] : [p.key]));
+    for (const c of cardsOf(report, habits))
       keep.run(userId, id, normalizeAnswer(c.back), c.kind, c.front, c.back, c.note, dueAt);
     d.exec('COMMIT');
   } catch (e) {
@@ -453,20 +460,20 @@ export function weekOf(userId: string, monday: string, timeZone: string | undefi
     );
   const seen = db()
     .prepare(
-      'SELECT p.id, p.name, o.ok, t.createdAt AS at FROM observations o JOIN talks t ON t.id = o.talkId JOIN points p ON p.id = o.pointId WHERE p.userId=?',
+      'SELECT p.id, p.key, o.times, t.createdAt AS at FROM observations o JOIN talks t ON t.id = o.talkId JOIN points p ON p.id = o.pointId WHERE p.userId=?',
     )
-    .all(userId) as { id: number; name: string; ok: number; at: number }[];
+    .all(userId) as { id: number; key: PointKey; times: number; at: number }[];
   const mastered = new Set(
     listPoints(userId)
-      .filter((p) => p.state === 'mastered')
+      .filter((p) => p.state === 'mastered' && isHabit(p))
       .map((p) => p.id),
   );
-  const wrong = seen.filter((o) => !o.ok && dateIn(timeZone, o.at) < next);
+  const wrong = seen.filter((o) => o.times && dateIn(timeZone, o.at) < next);
   const returning = [...new Set(wrong.filter((o) => inWeek(o.at)).map((o) => o.id))]
     .filter((id) => !mastered.has(id))
     .map((id) => {
       const mine = wrong.filter((o) => o.id === id);
-      return { id, name: mine[0].name, times: mine.length };
+      return { id, key: mine[0].key, times: mine.length };
     })
     .filter((p) => p.times > 1)
     .sort((a, b) => b.times - a.times)[0];
@@ -486,7 +493,9 @@ export function weekOf(userId: string, monday: string, timeZone: string | undefi
       .filter((c) => inWeek(c.knownAt as number))
       .map((c) => c.back as string),
     solved: [
-      ...new Set(seen.filter((o) => o.ok && mastered.has(o.id) && inWeek(o.at)).map((o) => o.name)),
+      ...new Set(
+        seen.filter((o) => !o.times && mastered.has(o.id) && inWeek(o.at)).map((o) => o.key),
+      ),
     ],
     returning: returning ?? null,
   };
@@ -504,51 +513,56 @@ export function weekToReview(userId: string, timeZone: string | undefined, now =
   return days.some((d) => d >= monday) || !days.some((d) => d >= before) ? null : before;
 }
 
-/* Weak points */
+/* Points */
 
-type Seen = { ok: number; note: string; at: number };
+type Seen = { times: number; note: string; at: number; talkId: string };
 const observationsOf = (pointId: number) =>
   db()
     .prepare(
-      'SELECT o.ok, o.note, t.createdAt AS at FROM observations o JOIN talks t ON t.id = o.talkId WHERE o.pointId=? ORDER BY t.createdAt DESC',
+      'SELECT o.times, o.note, o.talkId, t.createdAt AS at FROM observations o JOIN talks t ON t.id = o.talkId WHERE o.pointId=? ORDER BY t.createdAt DESC',
     )
     .all(pointId) as Seen[];
+type Attempt = { lessonId: string; at: number; good: number; total: number; missed: string };
+const attemptsOn = (pointId: number) =>
+  db()
+    .prepare(
+      'SELECT a.lessonId, a.at, a.good, a.total, a.missed FROM attempts a JOIN lessons l ON l.id = a.lessonId WHERE l.pointId=? ORDER BY a.at DESC',
+    )
+    .all(pointId) as Attempt[];
 
+/** Everything heard in the calls, right or wrong. "seen" is 0 for the points that never caused any trouble. */
 export function listPoints(userId: string): Point[] {
   const rows = db()
-    .prepare('SELECT id, name, category, createdAt, situation FROM points WHERE userId=?')
-    .all(userId) as {
-    id: number;
-    name: string;
-    category: Category;
-    createdAt: number;
-    situation: string | null;
-  }[];
+    .prepare('SELECT id, key, createdAt, situation FROM points WHERE userId=?')
+    .all(userId) as { id: number; key: PointKey; createdAt: number; situation: string | null }[];
   return rows
     .map((p) => {
       const seen = observationsOf(p.id);
-      const attempts = db()
-        .prepare(
-          'SELECT a.at, a.good, a.total FROM attempts a JOIN lessons l ON l.id = a.lessonId WHERE l.pointId=?',
-        )
-        .all(p.id) as { at: number; good: number; total: number }[];
       const events: Event[] = [
-        ...seen.map((o) => ({ kind: 'talk' as const, at: o.at, ok: !!o.ok })),
-        ...attempts.map((a) => ({ kind: 'lesson' as const, at: a.at, score: a.good / a.total })),
+        ...seen.map(({ at, times }) =>
+          times
+            ? { kind: 'talk' as const, at, ok: false as const, times }
+            : { kind: 'talk' as const, at, ok: true as const },
+        ),
+        ...attemptsOn(p.id).map((a) => ({
+          kind: 'lesson' as const,
+          at: a.at,
+          score: a.good / a.total,
+        })),
       ];
       const lesson = db()
         .prepare(
           'SELECT id, status, (SELECT MAX(1.0 * good / total) FROM attempts WHERE lessonId = lessons.id) AS best FROM lessons WHERE pointId=? ORDER BY createdAt DESC LIMIT 1',
         )
         .get(p.id);
-      const wrong = seen.filter((o) => !o.ok);
+      const wrong = seen.filter((o) => o.times);
       return {
         id: p.id,
-        name: p.name,
-        category: p.category,
+        key: p.key,
         state: pointState(events),
         latest: wrong[0]?.note ?? '',
         seen: wrong.length,
+        times: wrong.reduce((n, o) => n + o.times, 0),
         lastSeen: wrong[0]?.at ?? p.createdAt,
         // A plain copy: React refuses SQLite rows, which have no prototype.
         lesson: lesson ? ({ ...lesson } as unknown as Point['lesson']) : null,
@@ -556,6 +570,29 @@ export function listPoints(userId: string): Point[] {
       };
     })
     .sort(byPriority);
+}
+
+/** What happened to a point since it was first heard, the most recent first. */
+export function journeyOf(point: Pick<Point, 'id' | 'key'>, words: Words): Step[] {
+  const calls = observationsOf(point.id).flatMap(({ talkId, at }): Step[] => {
+    const talk = getTalk(talkId);
+    if (!talk?.report) return [];
+    return [
+      {
+        kind: 'call',
+        at,
+        talkId,
+        title: titleOf(talk, words),
+        partner: partnerOf(talk.situation),
+        fixes: talk.report.corrections.filter((c) => c.point === point.key),
+        quotes: talk.report.used.find((u) => u.key === point.key)?.quotes ?? [],
+      },
+    ];
+  });
+  const lessons = attemptsOn(point.id).map(
+    ({ lessonId, at, good, total }): Step => ({ kind: 'lesson', lessonId, at, good, total }),
+  );
+  return [...calls, ...lessons].sort((a, b) => b.at - a.at);
 }
 
 /** Who owns this point, and therefore its lessons. */
@@ -568,24 +605,21 @@ export function getPoint(id: number) {
 }
 export const pointNotes = (id: number) =>
   observationsOf(id)
-    .filter((o) => !o.ok)
-    .slice(0, 5)
-    .map((o) => o.note);
+    .flatMap((o) => o.note || [])
+    .slice(0, 5);
 
-/** The corrections from the calls in which this point was a problem. */
-export function pointFixes(id: number) {
-  const talks = db()
-    .prepare(
-      'SELECT t.report FROM talks t JOIN observations o ON o.talkId = t.id WHERE o.pointId=? AND o.ok=0 AND t.report IS NOT NULL ORDER BY t.createdAt DESC LIMIT 3',
-    )
-    .all(id);
-  return talks.flatMap((t) =>
-    (JSON.parse(t.report as string) as Report).corrections.map(({ said, better }) => ({
-      said,
-      better,
-    })),
-  );
+/** The learner's own sentences on this point, the most recent first. */
+export function pointFixes(id: number): Fix[] {
+  const key = getPoint(id)?.key;
+  return observationsOf(id)
+    .flatMap((o) => getTalk(o.talkId)?.report?.corrections ?? [])
+    .filter((c) => c.point === key)
+    .slice(0, 8);
 }
+
+/** The questions missed the last time a lesson on this point was played. */
+export const lastMissed = (id: number): Miss[] =>
+  JSON.parse(attemptsOn(id)[0]?.missed ?? '[]') as Miss[];
 
 /* Lessons */
 
@@ -625,20 +659,22 @@ export function updateLesson(
     );
 }
 
-export function addAttempt(lessonId: string, good: number, total: number) {
+export function addAttempt(lessonId: string, total: number, missed: Miss[]) {
   db()
-    .prepare('INSERT INTO attempts (lessonId, at, good, total) VALUES (?,?,?,?)')
-    .run(lessonId, Date.now(), good, total);
+    .prepare('INSERT INTO attempts (lessonId, at, good, total, missed) VALUES (?,?,?,?,?)')
+    .run(lessonId, Date.now(), total - missed.length, total, JSON.stringify(missed));
 }
 
 export function toLessonView(lesson: Lesson): LessonView {
-  const point = db().prepare('SELECT name FROM points WHERE id=?').get(lesson.pointId) as {
-    name: string;
-  };
   const attempts = db()
     .prepare('SELECT good, total, at FROM attempts WHERE lessonId=? ORDER BY at')
     .all(lesson.id) as LessonView['attempts'];
-  return { ...lesson, point: point.name, attempts: attempts.map((a) => ({ ...a })) };
+  return {
+    ...lesson,
+    point: getPoint(lesson.pointId)!.key,
+    fixes: pointFixes(lesson.pointId).slice(0, 4),
+    attempts: attempts.map((a) => ({ ...a })),
+  };
 }
 
 /* A scene played again */
@@ -673,8 +709,8 @@ export function targetsOf(talk: Talk) {
 
 export function titleOf(t: Talk, words: Words) {
   if (t.situation === PRACTICE) {
-    const point = t.pointId && db().prepare('SELECT name FROM points WHERE id=?').get(t.pointId);
-    return point ? (point.name as string) : words.situations.practice.title;
+    const point = t.pointId && db().prepare('SELECT key FROM points WHERE id=?').get(t.pointId);
+    return point ? words.points[point.key as PointKey] : words.situations.practice.title;
   }
   if (t.situation === INTRO) return words.situations.intro.title;
   const brief = t.briefId ? getBrief(t.briefId) : null;
@@ -696,9 +732,7 @@ export function toView(t: Talk, words: Words): TalkView {
     score === null
       ? undefined
       : listTalks(userId).find((o) => o.createdAt < t.createdAt && overallScore(o.report) !== null);
-  const names = t.report
-    ? [...t.report.weakPoints.map((p) => p.name), ...t.report.mastered].map(normalize)
-    : [];
+  const keys = t.report ? [...t.report.weakPoints, ...t.report.used].map((p) => p.key) : [];
   return {
     ...rest,
     messages,
@@ -709,6 +743,6 @@ export function toView(t: Talk, words: Words): TalkView {
     previousScore: before ? overallScore(before.report) : null,
     share: mine + others ? mine / (mine + others) : 0,
     targets: toSay(t).map(({ text, heard }) => ({ text, heard: heard(messages) })),
-    points: names.length ? listPoints(userId).filter((p) => names.includes(normalize(p.name))) : [],
+    points: keys.length ? listPoints(userId).filter((p) => keys.includes(p.key)) : [],
   };
 }

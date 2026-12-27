@@ -1,5 +1,6 @@
 import { normalizeAnswer } from './answers.ts';
 import { diffWords } from './diff.ts';
+import type { PointKey } from './syllabus.ts';
 import type { Message, Report } from './types.ts';
 
 const DAY = 86_400_000;
@@ -17,10 +18,16 @@ export function nextStep(step: number, right: boolean, now: number) {
 
 export type NewCard = { kind: 'fix' | 'phrase'; front: string; back: string; note: string };
 
-/** What is worth remembering from a call: the first corrections and phrases, which are the most useful ones. */
-export const cardsOf = (report: Report): NewCard[] => [
-  ...report.corrections
-    .slice(0, 4)
+/**
+ * What is worth remembering from a call: the first corrections and phrases, which are the most useful ones. The
+ * sentences that no lesson will take care of come first.
+ */
+export const cardsOf = (report: Report, habits: PointKey[] = []): NewCard[] => [
+  ...[false, true]
+    .flatMap((habit) =>
+      report.corrections.filter((c) => habit === (!!c.point && habits.includes(c.point))),
+    )
+    .slice(0, 5)
     .map((c) => ({ kind: 'fix' as const, front: c.said, back: c.better, note: c.why })),
   ...report.phrases
     .slice(0, 3)

@@ -12,6 +12,9 @@ const contractions: [RegExp, string][] = [
   [/'ll\b/g, ' will'],
 ];
 
+/** The base form given after a sentence: "I ___ here (be)." */
+export const withoutHint = (sentence: string) => sentence.replace(/\s*[([][^)\]]*[)\]]/g, '');
+
 /** "I've" and "I have" are the same; case, punctuation and the shape of apostrophes do not count. */
 export function normalizeAnswer(s: string) {
   let out = s.toLowerCase().replace(/[’‘`]/g, "'");
@@ -29,7 +32,9 @@ export function isRight(exercise: Exercise, answer: string) {
   // Instead of the missing word alone, they may have written the whole sentence.
   return (
     exercise.type === 'gap' &&
-    exercise.answers.some((r) => normalizeAnswer(exercise.sentence.replace('___', r)) === given)
+    [exercise.sentence, withoutHint(exercise.sentence)].some((sentence) =>
+      exercise.answers.some((r) => normalizeAnswer(sentence.replace('___', r)) === given),
+    )
   );
 }
 
@@ -38,6 +43,42 @@ function usable(e: Exercise) {
   if (e.type === 'choice')
     return e.options.length >= 2 && e.options.filter((o) => isRight(e, o)).length === 1;
   return e.type !== 'gap' || e.sentence.split('___').length === 2;
+}
+
+/** The second reading of a lesson: is each rule true, and what does someone else answer to each question? */
+export type LessonProof = {
+  rules: { verdict: 'keep' | 'rewrite' | 'drop'; text: string | null }[];
+  solutions: { right: string[] }[];
+};
+
+/**
+ * Drops what the second reading does not confirm: a false rule, a question with two good options, an expected answer
+ * that nobody else finds. Good answers that had been forgotten are added.
+ */
+export function proofLesson(content: LessonContent, proof: LessonProof): LessonContent {
+  const rules = content.rules.flatMap((rule, i) => {
+    const { verdict = 'keep', text = null } = proof.rules[i] ?? {};
+    if (verdict === 'drop') return [];
+    return [verdict === 'rewrite' && text?.trim() ? { ...rule, text: text.trim() } : rule];
+  });
+  if (!rules.length) throw new KnownError('lessonPoor');
+  const same = (a: string, b: string) => normalizeAnswer(a) === normalizeAnswer(b);
+  return {
+    ...content,
+    rules,
+    exercises: content.exercises.flatMap((e, i) => {
+      const right = proof.solutions[i]?.right;
+      if (!right) return [e];
+      if (e.type === 'choice')
+        return e.options.every((o) => right.some((r) => same(r, o)) === isRight(e, o)) ? [e] : [];
+      if (e.type === 'gap') {
+        const more = right.filter((r) => !isRight(e, r));
+        return more.length < right.length ? [{ ...e, answers: [...e.answers, ...more] }] : [];
+      }
+      const answers = e.answers.filter((a) => right.some((r) => same(r, a)));
+      return answers.length ? [{ ...e, answers }] : [];
+    }),
+  };
 }
 
 /** Drops exercises without a clear answer and shuffles the options, which the AI often puts in the same order. */
@@ -53,6 +94,6 @@ export function cleanLesson(content: LessonContent, random = Math.random): Lesso
       }
       return { ...e, options };
     });
-  if (exercises.length < 3) throw new KnownError('lessonPoor');
+  if (exercises.length < 5) throw new KnownError('lessonPoor');
   return { ...content, exercises };
 }

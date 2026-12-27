@@ -1,4 +1,5 @@
 import type { SituationId } from './situations.ts';
+import type { PointKey } from './syllabus.ts';
 
 /** Characters drawn in app/face.tsx. */
 export type Face =
@@ -22,7 +23,14 @@ export type Criterion = (typeof criteria)[number];
 export const categories = ['grammar', 'vocabulary', 'phrasing'] as const;
 export type Category = (typeof categories)[number];
 
-export type Fix = { said: string; better: string; why: string; category: Category };
+export type Fix = {
+  said: string;
+  better: string;
+  why: string;
+  category: Category;
+  /** The point of English behind it (see lib/syllabus.ts), when there is one. */
+  point?: PointKey;
+};
 
 export type Report = {
   verdict: string;
@@ -31,10 +39,10 @@ export type Report = {
   criteria: { key: Criterion; score: number | null; detail: string }[];
   strengths: { title: string; detail: string; quote: string | null }[];
   corrections: Fix[];
-  /** "situation": the one in which the point comes up most naturally (see lib/situations.ts). */
-  weakPoints: { name: string; category: Category; detail: string; situation?: string }[];
-  /** Weak points already known that the learner used correctly this time. */
-  mastered: string[];
+  /** Counted from the corrections. "situation": the one in which the point comes up most naturally. */
+  weakPoints: { key: PointKey; times: number; detail: string; situation?: string }[];
+  /** Points used correctly this time, with the sentences that show it. */
+  used: { key: PointKey; quotes: string[] }[];
   phrases: { text: string; meaning: string; example: string }[];
   /** After a story: each question, and whether the answer showed that it was understood. */
   story?: { question: string; ok: boolean; detail: string }[];
@@ -105,21 +113,36 @@ export type Talk = {
   spentMs: number;
 };
 
-export type PointState = 'learning' | 'to_check' | 'mastered';
+/** "noticed": a single mistake so far, which may be a slip. */
+export type PointState = 'noticed' | 'learning' | 'to_check' | 'mastered';
 export type Point = {
   id: number;
-  name: string;
-  category: Category;
+  key: PointKey;
   state: PointState;
   /** What was noticed most recently. */
   latest: string;
-  /** Number of calls in which the mistake came up. */
+  /** Number of calls in which the mistake came up. 0 when it was only ever used correctly. */
   seen: number;
+  /** Number of mistakes, all calls together. */
+  times: number;
   lastSeen: number;
   lesson: { id: string; status: LessonStatus; best: number | null } | null;
   /** Where it comes up most naturally. */
   situation: SituationId | null;
 };
+
+/** What happened to a point, one call or one lesson after the other. */
+export type Step = { at: number } & (
+  | {
+      kind: 'call';
+      talkId: string;
+      title: string;
+      partner: { name: string; face: Face; color: string };
+      fixes: Fix[];
+      quotes: string[];
+    }
+  | { kind: 'lesson'; lessonId: string; good: number; total: number }
+);
 
 /** A sentence to say again a few days later. "fix": the front is what was said. "phrase": the front is the meaning. */
 export type Card = {
@@ -149,9 +172,12 @@ export type TalkView = Omit<Talk, 'topic' | 'userId'> & {
 };
 
 export type LessonStatus = 'writing' | 'failed' | 'ready';
-/** "choice": pick an option. "gap": fill in ___. "write": fix a sentence, or put a situation into words. */
+/**
+ * "choice": pick an option. "gap": fill in ___. "write": fix a sentence, or put a situation into words.
+ * "speak": say it out loud, look, and be honest: nobody listens before the call.
+ */
 export type Exercise = {
-  type: 'choice' | 'gap' | 'write';
+  type: 'choice' | 'gap' | 'write' | 'speak';
   instruction: string;
   sentence: string;
   options: string[];
@@ -176,7 +202,11 @@ export type Lesson = {
   error: string | null;
   content: LessonContent | null;
 };
+/** A question answered wrong, kept to write the next lesson. */
+export type Miss = { sentence: string; answer: string; expected: string };
 export type LessonView = Lesson & {
-  point: string;
+  point: PointKey;
+  /** The learner's own sentences on this point, the most recent first. */
+  fixes: Fix[];
   attempts: { good: number; total: number; at: number }[];
 };

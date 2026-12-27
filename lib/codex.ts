@@ -167,3 +167,10 @@ export async function askJson<T>(
     client.endThread(threadId);
   }
 }
+
+/** Reads again what was just written. Without an answer, the text is kept as it is: better than nothing at all. */
+export const secondReading = <T>(prompt: string, outputSchema: object): Promise<T | null> =>
+  askJson<T>(prompt, outputSchema, 'medium').catch((e) => {
+    console.error('[second reading]', e);
+    return null;
+  });

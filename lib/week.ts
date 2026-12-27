@@ -1,3 +1,5 @@
+import type { PointKey } from './syllabus.ts';
+
 const DAY = 86_400_000;
 
 /** Dates are plain days, as 2026-12-27: no hour, no time zone. */
@@ -26,7 +28,7 @@ export type Week = {
   /** Sentences remembered in a review or used in a call. */
   learnt: string[];
   /** Weak points used correctly in a call, and still so. */
-  solved: string[];
+  solved: PointKey[];
   /** The mistake that came back most. */
-  returning: { id: number; name: string; times: number } | null;
+  returning: { id: number; key: PointKey; times: number } | null;
 };
