@@ -46,9 +46,9 @@ export default function Redo({
               </span>
             )),
         )}
-        <Say text={after} />
       </p>
       <p className="why">{children}</p>
+      <Say text={after} />
     </div>
   );
 }

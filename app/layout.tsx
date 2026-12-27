@@ -23,8 +23,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export async function generateViewport(): Promise<Viewport> {
   const [light, dark] = ['#ffffff', '#151130'];
   const theme = parseTheme((await cookies()).get('theme')?.value);
-  if (theme !== 'auto') return { themeColor: theme === 'dark' ? dark : light };
+  // The page goes under the notch and the home indicator: globals.css keeps the content clear of them.
+  const viewportFit = 'cover';
+  if (theme !== 'auto') return { viewportFit, themeColor: theme === 'dark' ? dark : light };
   return {
+    viewportFit,
     themeColor: [
       { media: '(prefers-color-scheme: light)', color: light },
       { media: '(prefers-color-scheme: dark)', color: dark },

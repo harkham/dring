@@ -7,9 +7,8 @@ import { scale } from '@/lib/score';
 
 export type Dot = { id: string; at: number; title: string; score: number };
 
-const H = 360;
 const colors = ['blue', 'sky', 'aqua', 'mint', 'lime', 'sun'];
-const pad = { top: 26, right: 28, bottom: 34, left: 44 };
+const pad = { top: 8, right: 0, bottom: 30, left: 34 };
 
 /** Scores over time, on the coloured bands of the levels A1 to C2. */
 export default function Curve({ dots }: { dots: Dot[] }) {
@@ -32,11 +31,12 @@ export default function Curve({ dots }: { dots: Dot[] }) {
     return () => observer.disconnect();
   }, []);
 
+  const H = width < 600 ? 270 : 360;
   const inner = Math.max(0, width - pad.left - pad.right);
   const last = dots.length - 1;
-  const x = (i: number) => pad.left + (last === 0 ? inner / 2 : 14 + (i / last) * (inner - 28));
+  const x = (i: number) => pad.left + (last === 0 ? inner / 2 : 26 + (i / last) * (inner - 52));
   const y = (score: number) => pad.top + (1 - score / 100) * (H - pad.top - pad.bottom);
-  const every = Math.max(1, Math.ceil(dots.length / Math.max(1, Math.floor(inner / 76))));
+  const every = Math.max(1, Math.ceil(dots.length / Math.max(1, Math.floor(inner / 84))));
   const hovered = active === null ? null : dots[active];
 
   const move = (e: PointerEvent) => {

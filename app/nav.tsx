@@ -2,17 +2,19 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useRef } from 'react';
 import { useWords } from '@/app/language';
 import type { Theme } from '@/lib/theme';
 import type { User } from '@/lib/types';
 import LanguageChoice from './language';
+import Icon from './pictogram';
 import ThemeChoice from './theme';
 
 const links = [
-  { href: '/', label: 'call' as const, under: /^\/calls\// },
-  { href: '/lessons', label: 'lessons' as const, under: /^\/lessons\// },
-  { href: '/progress', label: 'progress' as const },
-];
+  { href: '/', label: 'call', icon: 'phone', under: /^\/calls\// },
+  { href: '/lessons', label: 'lessons', icon: 'bulb', under: /^\/lessons\// },
+  { href: '/progress', label: 'progress', icon: 'chart', under: null },
+] as const;
 
 async function signOut() {
   await fetch('/api/auth/sign-out', {
@@ -23,41 +25,70 @@ async function signOut() {
   location.assign('/sign-in');
 }
 
+/** Rarely used, so out of the way: language, theme and account. */
+function Settings({ theme, user }: { theme: Theme; user: User }) {
+  const w = useWords();
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      const box = menu.current;
+      if (!box?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.contains(e.target as Node))
+        box.open = false;
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, []);
+  return (
+    <details className="settings" ref={menu}>
+      <summary aria-label={w.nav.settings} title={w.nav.settings}>
+        <Icon name="settings" />
+      </summary>
+      <div>
+        <p>{w.nav.language}</p>
+        <LanguageChoice />
+        <p>{w.nav.theme}</p>
+        <ThemeChoice initial={theme} />
+        {user.email && (
+          <div className="account">
+            <strong>{user.name}</strong>
+            <span className="soft">{user.email}</span>
+            <button type="button" className="tonal" onClick={signOut}>
+              {w.nav.signOut}
+            </button>
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/** One bar at the top on a computer; on a phone, the links go to the bottom, under the thumb. */
 export default function Nav({ theme, user }: { theme: Theme; user: User }) {
   const path = usePathname();
   const w = useWords();
   return (
-    <nav className="nav" aria-label={w.nav.main}>
+    <header className="nav">
       <Link href="/" className="brand">
         Dring
       </Link>
-      <div className="links">
+      <nav className="tabs" aria-label={w.nav.main}>
         {links.map((l) => (
           <Link
             key={l.href}
             href={l.href}
             aria-current={path === l.href ? 'page' : l.under?.test(path) ? 'true' : undefined}
           >
+            <Icon name={l.icon} />
             {w.nav[l.label]}
           </Link>
         ))}
-      </div>
-      <LanguageChoice />
-      <ThemeChoice initial={theme} />
-      {user.email && (
-        <details className="me">
-          <summary aria-label={w.nav.account(user.name)}>
-            {user.name.slice(0, 1).toUpperCase()}
-          </summary>
-          <div>
-            <strong>{user.name}</strong>
-            <span className="soft">{user.email}</span>
-            <button type="button" className="secondary" onClick={signOut}>
-              {w.nav.signOut}
-            </button>
-          </div>
-        </details>
-      )}
-    </nav>
+      </nav>
+      <Settings theme={theme} user={user} />
+    </header>
   );
 }

@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import Face from '@/app/face';
+import Icon from '@/app/pictogram';
 import { PointActions } from '@/app/point-actions';
+import Split from '@/app/split';
 import { requireUser } from '@/lib/auth';
 import { listPoints } from '@/lib/db';
 import { words } from '@/lib/request';
@@ -16,20 +18,21 @@ export default async function Page() {
   const w = await words();
   return (
     <main className="page">
-      <header className="top">
-        <div>
-          <h1>{points.length ? w.lessons.heading : w.lessons.empty}</h1>
-          <p className="lead">{points.length ? w.lessons.lead : w.lessons.emptyLead}</p>
-          {!points.length && (
-            <Link className="button primary" href="/">
-              {w.common.callSomeone}
-            </Link>
-          )}
-        </div>
-        <span className="avatar sky">
-          <Face name="alex" />
-        </span>
-      </header>
+      {points.length ? (
+        <header>
+          <h1>{w.lessons.heading}</h1>
+          <p className="lead">{w.lessons.lead}</p>
+        </header>
+      ) : (
+        <Split color="sky" stage={<Face name="alex" />}>
+          <h1>{w.lessons.empty}</h1>
+          <p className="lead">{w.lessons.emptyLead}</p>
+          <Link className="button go" href="/">
+            <Icon name="phone" />
+            {w.common.callSomeone}
+          </Link>
+        </Split>
+      )}
       {states.map((state) => {
         const list = points.filter((p) => p.state === state);
         if (!list.length) return null;

@@ -2,21 +2,28 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 import ConfirmDelete from '@/app/confirm';
 import Face from '@/app/face';
 import { useWords } from '@/app/language';
-import Level from '@/app/level';
+import Level, { Badge } from '@/app/level';
+import Icon from '@/app/pictogram';
 import { PointActions } from '@/app/point-actions';
 import Redo from '@/app/redo';
 import Say from '@/app/say';
+import Split from '@/app/split';
 import { api } from '@/lib/api';
 import { MIN_WORDS } from '@/lib/score';
 import { INTRO } from '@/lib/situations';
 import type { Level as LevelName, TalkView } from '@/lib/types';
 
+/** The most useful corrections come first; the others are one tap away. */
+const FIRST = 4;
+
 export default function ReportView({ talk, level }: { talk: TalkView; level: LevelName | null }) {
   const router = useRouter();
   const w = useWords();
+  const [all, setAll] = useState(false);
   const r = talk.report!;
   const { score, previousScore, partner } = talk;
   const intro = talk.situation === INTRO;
@@ -31,62 +38,64 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
 
   return (
     <main className="page">
-      <section className={`scene verdict ${partner.color}`}>
-        <div className="pitch">
-          <h1 className="long">{r.verdict}</h1>
-          <p className="hint">{r.summary}</p>
-          <p>{w.report.share(talk.words, Math.round(talk.share * 100))}</p>
-        </div>
-        <div className="figure">
-          <Face name={partner.face} mood={score === null ? 0.5 : 0.45 + score / 180} />
-        </div>
-      </section>
-
-      {score !== null ? (
-        <section className="result">
-          <Level score={score} />
-          <div>
-            {change !== null && (
-              <p>
+      <Split
+        color={partner.color}
+        stage={
+          <>
+            {score !== null && <Badge score={score} />}
+            <Face name={partner.face} mood={score === null ? 0.5 : 0.45 + score / 180} />
+          </>
+        }
+      >
+        <h1>{r.verdict}</h1>
+        <p className="lead">{r.summary}</p>
+        {score !== null ? (
+          <>
+            <Level score={score} />
+            <p>
+              {change !== null && (
                 <strong>
-                  {change === 0 ? w.report.same : w.report.since(w.score.change(change))}
+                  {change === 0 ? w.report.same : w.report.since(w.score.change(change))}{' '}
                 </strong>
-              </p>
-            )}
-            {level && <p>{intro ? w.report.startingPoint(level) : w.report.speaksAt(level)}</p>}
-            {intro && (
-              <Link className="button primary" href="/">
-                {w.common.chooseWho}
-              </Link>
-            )}
+              )}
+              {level && (intro ? w.report.startingPoint(level) : w.report.speaksAt(level))}
+            </p>
+          </>
+        ) : (
+          <div className="level">
+            <h2>{w.report.tooShort}</h2>
+            <p>
+              {w.report.atLeast(MIN_WORDS)} {intro ? w.report.callForLevel : w.report.stillReviewed}
+            </p>
           </div>
-        </section>
-      ) : (
-        <section className="blank">
-          <h2>{w.report.tooShort}</h2>
-          <p>
-            {w.report.atLeast(MIN_WORDS)} {intro ? w.report.callForLevel : w.report.stillReviewed}
-          </p>
-          {intro && (
-            <Link className="button primary" href="/">
-              {w.report.callAlexAgain}
-            </Link>
-          )}
-        </section>
-      )}
+        )}
+        {intro && (
+          <Link className="button go" href="/">
+            <Icon name="phone" />
+            {score === null ? w.report.callAlexAgain : w.common.callSomeone}
+          </Link>
+        )}
+      </Split>
 
       <section>
         <h2>{w.report.corrections}</h2>
         {r.corrections.length ? (
-          <ul className="redos">
-            {r.corrections.map((c, i) => (
-              <li key={i}>
-                <Redo before={c.said} after={c.better}>
-                  {c.why}
-                </Redo>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="redos">
+              {(all ? r.corrections : r.corrections.slice(0, FIRST)).map((c, i) => (
+                <li key={i}>
+                  <Redo before={c.said} after={c.better}>
+                    {c.why}
+                  </Redo>
+                </li>
+              ))}
+            </ul>
+            {!all && r.corrections.length > FIRST && (
+              <button type="button" className="tonal more" onClick={() => setAll(true)}>
+                {w.report.moreCorrections(r.corrections.length - FIRST)}
+              </button>
+            )}
+          </>
         ) : (
           <p>{w.report.noCorrection}</p>
         )}
@@ -114,13 +123,15 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
         </section>
         <section>
           <h2>{w.report.weakPoints}</h2>
-          <ul className="plain">
+          <ul className="points">
             {r.weakPoints.map((p) => {
               const point = pointOf(p.name);
               return (
                 <li key={p.name}>
-                  <h3>{p.name}</h3>
-                  <p>{p.detail}</p>
+                  <div>
+                    <h3>{p.name}</h3>
+                    <p>{p.detail}</p>
+                  </div>
                   {point && <PointActions point={point} />}
                 </li>
               );
@@ -138,14 +149,19 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
           <ul className="criteria">
             {r.criteria.map((c) => (
               <li key={c.key}>
-                <div>
-                  <h3>{w.criteria[c.key]}</h3>
-                  <span>{c.score === null ? w.report.notJudged : w.score.outOf(c.score, 10)}</span>
-                </div>
-                <span className="bar" aria-hidden="true">
-                  <i style={{ width: `${(c.score ?? 0) * 10}%` }} />
-                </span>
-                <p>{c.detail}</p>
+                <details>
+                  <summary>
+                    <strong>{w.criteria[c.key]}</strong>
+                    <span className="bar" aria-hidden="true">
+                      <i style={{ width: `${(c.score ?? 0) * 10}%` }} />
+                    </span>
+                    <span>
+                      {c.score === null ? w.report.notJudged : w.score.outOf(c.score, 10)}
+                    </span>
+                    <Icon name="down" />
+                  </summary>
+                  <p>{c.detail}</p>
+                </details>
               </li>
             ))}
           </ul>
@@ -156,26 +172,29 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
       {r.phrases.length > 0 && (
         <section>
           <h2>{w.report.phrases}</h2>
-          <dl className="words">
+          <ul className="words">
             {r.phrases.map((e) => (
-              <div key={e.text}>
-                <dt>
-                  <span lang="en">{e.text}</span> <Say text={e.text} />
-                </dt>
-                <dd>
-                  {e.meaning}
-                  <span className="soft" lang="en">
+              <li key={e.text}>
+                <div>
+                  <h3 lang="en">{e.text}</h3>
+                  <p>{e.meaning}</p>
+                  <p className="soft" lang="en">
                     {e.example}
-                  </span>
-                </dd>
-              </div>
+                  </p>
+                </div>
+                <Say text={e.text} />
+              </li>
             ))}
-          </dl>
+          </ul>
         </section>
       )}
 
       <details className="transcript">
-        <summary>{w.report.transcript}</summary>
+        <summary>
+          {w.report.transcript}
+          <Icon name="down" />
+        </summary>
+        <p className="soft">{w.report.share(talk.words, Math.round(talk.share * 100))}</p>
         <div className="chat" lang="en">
           {talk.messages.map((m, i) => (
             <p key={i} className={m.role}>

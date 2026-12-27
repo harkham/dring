@@ -394,7 +394,13 @@ export default function Face({ name, mode = 'idle', mood = 0.8, level, still = f
   const { skin, shade, brow, back, top, front } = looks[name];
   const sad = mood < 0;
   return (
-    <svg ref={svg} viewBox="0 0 400 400" className="face" aria-hidden="true">
+    <svg
+      ref={svg}
+      viewBox="0 0 400 400"
+      preserveAspectRatio="xMidYMax meet"
+      className="face"
+      aria-hidden="true"
+    >
       <g ref={body}>
         <path d="M168 240h64v66c-10 20-54 20-64 0Z" fill={shade} />
         {top}

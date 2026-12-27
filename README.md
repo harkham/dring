@@ -4,7 +4,7 @@
 
 **Practise spoken English by calling someone.** Pick a character, talk for a few minutes, hang up. You get your level, your own sentences put better, and short lessons made from your mistakes.
 
-![The home page: Maya, a new colleague, is ready to be called. Below her, the nine other characters and what they talk about](assets/home.webp)
+![The home page: Rachel, a hiring manager, is ready to be called. Next to her, the ten characters and what they talk about](assets/home.webp)
 
 It runs on your machine and on your ChatGPT plan, through [Codex](https://github.com/openai/codex). No API key. The interface, the reports and the lessons are in English or in French. Calls are always in English.
 
@@ -26,6 +26,8 @@ Then open http://localhost:3220. Without any other setting, the app opens direct
 3. **Report.** Codex reads the transcript. The app drops any correction of a sentence you did not say, and computes the score itself.
 4. **Lessons.** Each weak point gets one, with eight questions. From 80% of right answers, you can try the point in a call. It only counts as mastered once you use it correctly while speaking, and a new mistake brings it back.
 5. **Progress.** The curve of your scores, and the detail for each criterion.
+
+![On a phone: choosing who to call, a report, the progress and a lesson](assets/phone.webp)
 
 ![A report: the level, then each sentence as it was said and as it could be, with only the words that change marked](assets/report.webp)
 

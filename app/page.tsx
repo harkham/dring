@@ -8,7 +8,9 @@ import { overallScore } from '@/lib/score';
 import { INTRO, partnerOf, situations } from '@/lib/situations';
 import pkg from '@/package.json';
 import Caller from './caller';
+import Face from './face';
 import FirstCall from './first-call';
+import Icon from './pictogram';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,14 +64,30 @@ export default async function Page() {
         <ul className="next">
           {paused && (
             <li>
-              <span>{w.home.paused(partnerOf(paused.situation).name)}</span>
-              <Link href={`/calls/${paused.id}`}>{w.home.resume(titleOf(paused, w))}</Link>
+              <Link href={`/calls/${paused.id}`}>
+                <span className={`avatar ${partnerOf(paused.situation).color}`}>
+                  <Face name={partnerOf(paused.situation).face} still />
+                </span>
+                <span>
+                  <span className="soft">{w.home.paused(partnerOf(paused.situation).name)}</span>
+                  <strong>{w.home.resume(titleOf(paused, w))}</strong>
+                </span>
+              </Link>
             </li>
           )}
           {point && (
             <li>
-              <span>{point.state === 'to_check' ? w.home.readyToTry : w.home.helpMost}</span>
-              <Link href={`/lessons#point-${point.id}`}>{point.name}</Link>
+              <Link href={`/lessons#point-${point.id}`}>
+                <span className="avatar sun">
+                  <Icon name="bulb" />
+                </span>
+                <span>
+                  <span className="soft">
+                    {point.state === 'to_check' ? w.home.readyToTry : w.home.helpMost}
+                  </span>
+                  <strong>{point.name}</strong>
+                </span>
+              </Link>
             </li>
           )}
         </ul>

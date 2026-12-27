@@ -18,14 +18,14 @@ export function PointActions({ point }: { point: Pick<Point, 'id' | 'state' | 'l
     <button
       type="button"
       key="speak"
-      className={point.state === 'to_check' ? 'primary' : 'secondary'}
+      className={point.state === 'to_check' ? 'primary' : 'tonal'}
       disabled={busy}
       onClick={() => go(() => place({ pointId: point.id }))}
     >
       {w.lessons.tryIt}
     </button>
   );
-  const main = point.state === 'learning' ? 'button primary' : 'button secondary';
+  const main = point.state === 'learning' ? 'button primary' : 'button tonal';
   return (
     <div className="actions">
       {point.state === 'to_check' && speak}

@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import Face from '@/app/face';
 import { useWords } from '@/app/language';
+import Icon from '@/app/pictogram';
 import Redo from '@/app/redo';
 import Say from '@/app/say';
+import Split from '@/app/split';
 import Working from '@/app/working';
 import { api } from '@/lib/api';
 import type { LessonView } from '@/lib/types';
@@ -54,9 +56,6 @@ export default function LessonPage({ initial }: { initial: LessonView }) {
   if (!content) {
     return (
       <main className="page">
-        <p className="crumb">
-          <Link href="/lessons">{w.lesson.all}</Link>
-        </p>
         {status === 'writing' ? (
           <Working
             face="alex"
@@ -99,7 +98,7 @@ export default function LessonPage({ initial }: { initial: LessonView }) {
     <>
       <button
         type="button"
-        className="go primary"
+        className="go"
         onClick={() => {
           setPractising(true);
           scrollTo(0, 0);
@@ -107,7 +106,7 @@ export default function LessonPage({ initial }: { initial: LessonView }) {
       >
         {last ? w.lesson.playAgain : w.lesson.yourTurn}
       </button>
-      <span>
+      <span className="soft">
         {last
           ? w.lesson.lastTime(last.good, last.total)
           : w.lesson.questions(content.exercises.length)}
@@ -116,17 +115,15 @@ export default function LessonPage({ initial }: { initial: LessonView }) {
   );
   return (
     <main className="page">
-      <section className="scene sky lesson">
-        <div className="pitch">
-          <Link href="/lessons">{w.lesson.all}</Link>
-          <h1 className="long">{content.title}</h1>
-          <p className="hint">{content.goal}</p>
-          {last && <div className="actions">{play}</div>}
-        </div>
-        <div className="figure">
-          <Face name="alex" />
-        </div>
-      </section>
+      <Split color="sky" stage={<Face name="alex" />}>
+        <Link href="/lessons" className="back">
+          <Icon name="back" />
+          {w.lesson.all}
+        </Link>
+        <h1>{content.title}</h1>
+        <p className="lead">{content.goal}</p>
+        {last && <div className="actions">{play}</div>}
+      </Split>
 
       <div className="ideas">
         {content.rules.map((rule, i) => {

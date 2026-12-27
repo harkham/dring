@@ -23,18 +23,16 @@ export default function LanguageChoice() {
     router.refresh();
   };
   return (
-    <div className="language" role="group" aria-label={wordsIn(current).nav.language}>
+    <div className="choice" role="group" aria-label={wordsIn(current).nav.language}>
       {languages.map((l) => (
         <button
           key={l}
           type="button"
           lang={l}
           aria-pressed={l === current}
-          aria-label={names[l]}
-          title={names[l]}
           onClick={() => choose(l)}
         >
-          {l.toUpperCase()}
+          {names[l]}
         </button>
       ))}
     </div>

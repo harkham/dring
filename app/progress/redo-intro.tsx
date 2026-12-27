@@ -11,7 +11,7 @@ export default function RedoIntro() {
     <>
       <button
         type="button"
-        className="secondary"
+        className="tonal"
         disabled={busy}
         onClick={() => go(() => place({ situation: INTRO }))}
       >

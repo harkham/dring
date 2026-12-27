@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Face from '@/app/face';
 import { useWords } from '@/app/language';
+import Icon from '@/app/pictogram';
+import { useTint } from '@/app/split';
 import { api } from '@/lib/api';
 import { INTRO, PRACTICE } from '@/lib/situations';
 import type { TalkView } from '@/lib/types';
@@ -23,21 +25,6 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
-const icons = {
-  help: 'M7.800 8.600a4.200 4.200 0 1 1 6.300 3.700c-1.500.9-2.100 1.700-2.100 3.200M12 19.500v.1',
-  slow: 'M12 6v6l4 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z',
-  mic: 'M12 15a3.500 3.500 0 0 0 3.500-3.500v-5a3.500 3.500 0 0 0-7 0v5A3.500 3.500 0 0 0 12 15ZM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3',
-  muted:
-    'M12 15a3.500 3.500 0 0 0 3.500-3.500v-5a3.500 3.500 0 0 0-7 0v5A3.500 3.500 0 0 0 12 15ZM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3M4 4l16 16',
-  text: 'M4 5h16v11H10l-4 4v-4H4ZM8 9h8M8 12h5',
-  hang: 'M3 14.500c5-5 13-5 18 0l-2.500 2.800-3.700-1.600v-2.900a10 10 0 0 0-5.600 0v2.900l-3.700 1.600Z',
-};
-const Icon = ({ d }: { d: string }) => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path d={d} />
-  </svg>
-);
-
 export default function Room({ talk, refresh }: { talk: TalkView; refresh: () => Promise<void> }) {
   const { id, messages, partner, situation } = talk;
   const w = useWords();
@@ -48,6 +35,7 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
   const [liveMs, setLiveMs] = useState(0);
   const [speaking, setSpeaking] = useState(false);
   const mic = useRef<HTMLButtonElement>(null);
+  const scene = useTint<HTMLElement>(partner.color);
   const live = voice.state === 'live';
   const connecting = voice.state === 'connecting';
   const spoke = messages.some((m) => m.role === 'user');
@@ -145,7 +133,7 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
         : w.call.waiting(partner.name);
 
   return (
-    <main className={`room ${partner.color}`}>
+    <main className={`room ${partner.color}`} ref={scene}>
       <header>
         <div>
           <strong>{partner.name}</strong>
@@ -156,7 +144,7 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
         </span>
       </header>
 
-      <div className={live && captions ? 'stage with-captions' : 'stage'}>
+      <div className={live && captions ? 'talk with-captions' : 'talk'}>
         <div className="person">
           <div className="status" role="status">
             {live ? (
@@ -204,13 +192,13 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
             <div className="controls">
               <button type="button" onClick={() => voice.ask('words')} disabled={voice.muted}>
                 <i>
-                  <Icon d={icons.help} />
+                  <Icon name="help" />
                 </i>
                 {w.call.help}
               </button>
               <button type="button" onClick={() => voice.ask('slower')} disabled={voice.muted}>
                 <i>
-                  <Icon d={icons.slow} />
+                  <Icon name="slow" />
                 </i>
                 {w.call.slower}
               </button>
@@ -222,26 +210,32 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
                 aria-pressed={voice.muted}
               >
                 <i>
-                  <Icon d={voice.muted ? icons.muted : icons.mic} />
+                  <Icon name={voice.muted ? 'muted' : 'mic'} />
                 </i>
                 {voice.muted ? w.call.unmute : w.call.mute}
               </button>
               <button type="button" onClick={() => setCaptions(!captions)} aria-pressed={captions}>
                 <i>
-                  <Icon d={icons.text} />
+                  <Icon name="text" />
                 </i>
                 {w.call.showText}
               </button>
+            </div>
+            <div className="ending">
+              <button
+                type="button"
+                className="tonal"
+                onClick={() => run(voice.stop)}
+                disabled={busy}
+              >
+                <Icon name="pause" />
+                {w.call.pause}
+              </button>
               <button type="button" className="hang" onClick={hangUp} disabled={busy}>
-                <i>
-                  <Icon d={icons.hang} />
-                </i>
+                <Icon name="hang" />
                 {w.call.hangUp}
               </button>
             </div>
-            <button type="button" className="link" onClick={() => run(voice.stop)} disabled={busy}>
-              {w.call.pause}
-            </button>
           </>
         ) : (
           <>
@@ -252,6 +246,7 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
                 onClick={voice.start}
                 disabled={connecting || busy}
               >
+                <Icon name="phone" />
                 {connecting
                   ? w.common.oneMoment
                   : messages.length
@@ -261,7 +256,7 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
               {spoke && (
                 <button
                   type="button"
-                  className="pass"
+                  className="tonal"
                   onClick={hangUp}
                   disabled={busy || connecting}
                 >
@@ -269,7 +264,9 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
                 </button>
               )}
             </div>
-            <Link href="/">{w.call.back}</Link>
+            <Link className="quiet" href="/">
+              {w.call.back}
+            </Link>
           </>
         )}
       </footer>

@@ -1,5 +1,6 @@
 import type { Face as Name } from '@/lib/types';
 import Face from './face';
+import Split from './split';
 
 /** Waits for work done by Codex, which can take a minute. */
 export default function Working({
@@ -14,19 +15,23 @@ export default function Working({
   text: string;
 }) {
   return (
-    <section className={`scene ${color}`} role="status">
-      <div className="pitch">
-        <h1 className="long">{title}</h1>
-        <p className="hint">{text}</p>
+    <Split
+      color={color}
+      stage={
+        <>
+          <p className="bubble typing" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </p>
+          <Face name={face} mode="waiting" />
+        </>
+      }
+    >
+      <div role="status" className="stack">
+        <h1>{title}</h1>
+        <p className="lead">{text}</p>
       </div>
-      <div className="figure">
-        <p className="bubble typing" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </p>
-        <Face name={face} mode="waiting" />
-      </div>
-    </section>
+    </Split>
   );
 }

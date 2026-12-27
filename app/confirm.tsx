@@ -32,7 +32,7 @@ export default function ConfirmDelete({
       {confirming ? (
         <>
           <span>{question}</span>
-          <button type="button" className="secondary error" onClick={remove} disabled={busy}>
+          <button type="button" className="tonal error" onClick={remove} disabled={busy}>
             {w.report.yesDelete}
           </button>
           <button type="button" className="link" onClick={() => setConfirming(false)}>

@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import Face from '@/app/face';
-import Level from '@/app/level';
+import Level, { Badge } from '@/app/level';
+import Icon from '@/app/pictogram';
+import Split from '@/app/split';
 import { requireUser } from '@/lib/auth';
 import { levelOf, listPoints, listTalks, titleOf } from '@/lib/db';
 import { words } from '@/lib/request';
@@ -19,7 +21,7 @@ export default async function Page() {
   const user = await requireUser();
   const w = await words();
   const day = (at: number) =>
-    new Date(at).toLocaleDateString(w.locale, { day: 'numeric', month: 'long' });
+    new Date(at).toLocaleDateString(w.locale, { day: 'numeric', month: 'short' });
   const talks = listTalks(user.id);
   const scored = talks
     .map((t) => ({ t, score: overallScore(t.report) }))
@@ -46,18 +48,14 @@ export default async function Page() {
   if (!last) {
     return (
       <main className="page">
-        <header className="top">
-          <div>
-            <h1>{w.progress.empty}</h1>
-            <p className="lead">{w.progress.emptyLead}</p>
-            <Link className="button primary" href="/">
-              {w.common.callSomeone}
-            </Link>
-          </div>
-          <span className="avatar sun">
-            <Face name="maya" />
-          </span>
-        </header>
+        <Split color="sun" stage={<Face name="maya" />}>
+          <h1>{w.progress.empty}</h1>
+          <p className="lead">{w.progress.emptyLead}</p>
+          <Link className="button go" href="/">
+            <Icon name="phone" />
+            {w.common.callSomeone}
+          </Link>
+        </Split>
       </main>
     );
   }
@@ -65,7 +63,15 @@ export default async function Page() {
   const gained = last.score - first.score;
   return (
     <main className="page">
-      <header>
+      <Split
+        color={partnerOf(scored.at(-1)!.t.situation).color}
+        stage={
+          <>
+            <Badge score={last.score} />
+            <Face name={partnerOf(scored.at(-1)!.t.situation).face} />
+          </>
+        }
+      >
         <h1>
           {dots.length === 1
             ? w.progress.startingAt(cefrOf(last.score))
@@ -74,14 +80,10 @@ export default async function Page() {
               : w.progress.youAreAt(cefrOf(last.score))}
         </h1>
         <p className="lead">{w.progress.spoken(minutes, solved)}</p>
-      </header>
-      <section className="result">
         <Level score={last.score} />
-        <div>
-          {level && <p>{w.progress.speaksAt(level)}</p>}
-          <RedoIntro />
-        </div>
-      </section>
+        {level && <p>{w.progress.speaksAt(level)}</p>}
+        <RedoIntro />
+      </Split>
       {dots.length > 1 && (
         <section>
           <h2>{w.progress.callAfterCall}</h2>
@@ -90,16 +92,14 @@ export default async function Page() {
       )}
       <section>
         <h2>{w.progress.detail}</h2>
-        <ul className="criteria short">
+        <ul className="criteria">
           {rows.map((r) => (
-            <li key={r.key}>
-              <div>
-                <h3>{w.criteria[r.key]}</h3>
-                <span>{w.score.points(r.now)}</span>
-              </div>
+            <li key={r.key} className="row">
+              <strong>{w.criteria[r.key]}</strong>
               <span className="bar" aria-hidden="true">
                 <i style={{ width: `${r.now}%` }} />
               </span>
+              <span>{w.score.points(r.now)}</span>
             </li>
           ))}
         </ul>
@@ -118,22 +118,23 @@ export default async function Page() {
                   </span>
                   <span>
                     <strong>{partner.name}</strong>
-                    <span className="soft">
-                      {titleOf(t, w)}, {day(t.createdAt)}
-                    </span>
+                    <span className="soft">{titleOf(t, w)}</span>
                   </span>
-                  <span className={score === null ? 'soft' : 'points-won'}>
-                    {score !== null
-                      ? w.score.points(score)
-                      : t.status === 'ready'
-                        ? t.spentMs
-                          ? w.progress.paused
-                          : w.progress.notCalled
-                        : t.status === 'reporting'
-                          ? w.progress.reporting
-                          : t.status === 'done'
-                            ? w.progress.tooShort
-                            : w.progress.reportFailed}
+                  <span>
+                    <span className={score === null ? 'soft' : 'points-won'}>
+                      {score !== null
+                        ? w.score.points(score)
+                        : t.status === 'ready'
+                          ? t.spentMs
+                            ? w.progress.paused
+                            : w.progress.notCalled
+                          : t.status === 'reporting'
+                            ? w.progress.reporting
+                            : t.status === 'done'
+                              ? w.progress.tooShort
+                              : w.progress.reportFailed}
+                    </span>
+                    <span className="soft">{day(t.createdAt)}</span>
                   </span>
                 </Link>
               </li>

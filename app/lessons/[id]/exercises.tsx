@@ -3,8 +3,10 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import Face from '@/app/face';
 import { useWords } from '@/app/language';
+import Icon from '@/app/pictogram';
 import { writeLesson } from '@/app/point-actions';
 import Say from '@/app/say';
+import Split from '@/app/split';
 import { place, useAction } from '@/app/use-action';
 import { normalizeAnswer } from '@/lib/answers';
 import { api } from '@/lib/api';
@@ -29,6 +31,7 @@ export default function Exercises({
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const sentence = useRef<HTMLTextAreaElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const { busy, error: goError, go } = useAction();
   const exercise = exercises[index];
@@ -37,7 +40,7 @@ export default function Exercises({
   // With a keyboard, Enter is enough to go on: answer, read the correction, continue.
   useEffect(() => {
     if (verdict) next.current?.focus();
-    else input.current?.focus();
+    else (input.current ?? sentence.current)?.focus();
   }, [verdict]);
 
   const check = async (value: string) => {
@@ -81,53 +84,47 @@ export default function Exercises({
     const passed = good / total >= PASS;
     return (
       <main className="page">
-        <section className={`scene ${passed ? 'mint' : 'sun'}`}>
-          <div className="pitch">
-            <h1 className="long">
-              {passed ? w.lesson.passed(good, total) : w.lesson.notYet(good, total)}
-            </h1>
-            <p className="hint">{passed ? mission : w.lesson.need(Math.ceil(PASS * total))}</p>
-            <div className="actions">
-              {passed ? (
-                <>
-                  <button
-                    type="button"
-                    className="go"
-                    disabled={busy}
-                    onClick={() => go(() => place({ pointId: lesson.pointId }))}
-                  >
-                    {w.lesson.callAlex}
-                  </button>
-                  <button
-                    type="button"
-                    className="pass"
-                    disabled={busy}
-                    onClick={() => go(() => writeLesson(lesson.pointId))}
-                  >
-                    {w.lesson.more}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button type="button" className="go" onClick={onLeave}>
-                    {w.lesson.back}
-                  </button>
-                  <button type="button" className="pass" onClick={restart}>
-                    {w.lesson.playAgain}
-                  </button>
-                </>
-              )}
-            </div>
-            {goError && (
-              <p className="notice" role="alert">
-                {goError}
-              </p>
+        <Split color={passed ? 'mint' : 'sun'} stage={<Face name="alex" mood={passed ? 1 : 0.4} />}>
+          <h1>{passed ? w.lesson.passed(good, total) : w.lesson.notYet(good, total)}</h1>
+          <p className="lead">{passed ? mission : w.lesson.need(Math.ceil(PASS * total))}</p>
+          <div className="actions">
+            {passed ? (
+              <>
+                <button
+                  type="button"
+                  className="go"
+                  disabled={busy}
+                  onClick={() => go(() => place({ pointId: lesson.pointId }))}
+                >
+                  <Icon name="phone" />
+                  {w.lesson.callAlex}
+                </button>
+                <button
+                  type="button"
+                  className="tonal"
+                  disabled={busy}
+                  onClick={() => go(() => writeLesson(lesson.pointId))}
+                >
+                  {w.lesson.more}
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="go" onClick={onLeave}>
+                  {w.lesson.back}
+                </button>
+                <button type="button" className="tonal" onClick={restart}>
+                  {w.lesson.playAgain}
+                </button>
+              </>
             )}
           </div>
-          <div className="figure">
-            <Face name="alex" mood={passed ? 1 : 0.4} />
-          </div>
-        </section>
+          {goError && (
+            <p className="notice" role="alert">
+              {goError}
+            </p>
+          )}
+        </Split>
       </main>
     );
   }
@@ -142,13 +139,13 @@ export default function Exercises({
         : exercise.sentence.replace('___', expected).replace(/\s*\([^)]*\)\s*$/, '');
   return (
     <main className="page exercise">
-      <p className="crumb">
-        <button type="button" className="link" onClick={onLeave}>
-          {w.lesson.back}
+      <div className="steps">
+        <button type="button" onClick={onLeave} aria-label={w.lesson.back} title={w.lesson.back}>
+          <Icon name="close" />
         </button>
+        <progress max={total} value={index + (verdict ? 1 : 0)} aria-label={w.lesson.progress} />
         <span>{w.score.outOf(index + 1, total)}</span>
-      </p>
-      <progress max={total} value={index + (verdict ? 1 : 0)} aria-label={w.lesson.progress} />
+      </div>
       <form onSubmit={submit}>
         <h1>{exercise.instruction}</h1>
         {exercise.type === 'gap' ? (
@@ -201,11 +198,18 @@ export default function Exercises({
         {exercise.type === 'write' && (
           <label className="write">
             {w.lesson.yourSentence}
-            <input
-              ref={input}
+            <textarea
+              ref={sentence}
+              rows={3}
               lang="en"
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }}
+              enterKeyHint="done"
               readOnly={!!verdict}
               autoComplete="off"
               spellCheck={false}
@@ -214,18 +218,19 @@ export default function Exercises({
         )}
         {!verdict && exercise.type !== 'choice' && (
           <div className="actions">
-            <button type="submit" className="primary" disabled={!answer.trim() || checking}>
+            <button type="submit" className="go" disabled={!answer.trim() || checking}>
               {checking ? w.lesson.checking : w.lesson.check}
             </button>
           </div>
         )}
       </form>
-      <div role="status" className="verdict-line">
+      <div
+        role="status"
+        className={verdict ? `answered ${verdict.correct ? 'mint' : 'sun'}` : undefined}
+      >
         {verdict && (
           <>
-            <span className={`avatar ${verdict.correct ? 'mint' : 'sun'}`}>
-              <Face name="alex" mood={verdict.correct ? 1 : -0.2} />
-            </span>
+            <Face name="alex" mood={verdict.correct ? 1 : -0.2} />
             <div>
               <p className="react">{verdict.correct ? w.lesson.right : w.lesson.wrong}</p>
               {(!verdict.correct ||
@@ -238,16 +243,12 @@ export default function Exercises({
               )}
               <p>{verdict.remark}</p>
             </div>
+            <button type="button" ref={next} className="go" onClick={forward}>
+              {index === total - 1 ? w.lesson.result : w.lesson.next}
+            </button>
           </>
         )}
       </div>
-      {verdict && (
-        <div className="actions">
-          <button type="button" ref={next} className="primary" onClick={forward}>
-            {index === total - 1 ? w.lesson.result : w.lesson.next}
-          </button>
-        </div>
-      )}
       {error && (
         <p className="error" role="alert">
           {error}
