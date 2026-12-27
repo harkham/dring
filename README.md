@@ -48,4 +48,4 @@ Everything is saved in `data/dring.db`, on your machine. Your voice, the transcr
 
 Voice goes through an experimental interface of Codex (`thread/realtime/*`, version `v3`), tested with codex-cli 0.179.0. An update of Codex can break it: the code is in [`lib/codex.ts`](lib/codex.ts) and [`lib/talks.ts`](lib/talks.ts). That interface does not let you choose a voice, so all the characters share one.
 
-[Contributing](CONTRIBUTING.md) · [Releases](https://github.com/harkham/dring/releases)
+[Contributing](CONTRIBUTING.md) · [Releases](https://github.com/harkham/dring/releases) · [MIT license](LICENSE)
