@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0](https://github.com/harkham/dring/compare/v0.4.0...v0.5.0) (2026-12-27)
+
+
+### Features
+
+* **lessons:** check each rule and question with a second reading before you see them ([3bb4d70](https://github.com/harkham/dring/commit/3bb4d702eb0a89f81a15e04d0baf357adf1c2c89))
+* **lessons:** show the whole story of a point, from the first mistake to the call where it came ([3bb4d70](https://github.com/harkham/dring/commit/3bb4d702eb0a89f81a15e04d0baf357adf1c2c89))
+* **lessons:** start from your own sentences, practise out loud, and go back to what you missed ([3bb4d70](https://github.com/harkham/dring/commit/3bb4d702eb0a89f81a15e04d0baf357adf1c2c89))
+* **progress:** show which points make up the next level ([3bb4d70](https://github.com/harkham/dring/commit/3bb4d702eb0a89f81a15e04d0baf357adf1c2c89))
+* **report:** check the corrections with a second reading, which drops the doubtful ones ([3bb4d70](https://github.com/harkham/dring/commit/3bb4d702eb0a89f81a15e04d0baf357adf1c2c89))
+* **report:** tie every mistake to one point of English ([3bb4d70](https://github.com/harkham/dring/commit/3bb4d702eb0a89f81a15e04d0baf357adf1c2c89))
+
+
+### Bug fixes
+
+* **lessons:** accept the whole sentence as an answer when the word was given in brackets ([3bb4d70](https://github.com/harkham/dring/commit/3bb4d702eb0a89f81a15e04d0baf357adf1c2c89))
+
 ## [0.4.0](https://github.com/harkham/dring/compare/v0.3.0...v0.4.0) (2026-12-27)
 
 
