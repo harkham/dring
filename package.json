@@ -1,0 +1,48 @@
+{
+  "name": "dring",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Practise spoken English by calling someone. Voice calls, reports and lessons, on your ChatGPT plan.",
+  "author": {
+    "name": "harkham",
+    "url": "https://github.com/harkham"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3220",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3220",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "node --test lib/*.test.ts",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "prepare": "husky"
+  },
+  "dependencies": {
+    "@openai/codex": "0.179.0",
+    "better-auth": "1.7.32",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "husky": "^9.1.7",
+    "typescript": "^5.9.3"
+  },
+  "packageManager": "pnpm@12.23.0",
+  "commitlint": {
+    "extends": [
+      "@commitlint/config-conventional"
+    ]
+  }
+}

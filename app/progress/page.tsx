@@ -1,0 +1,151 @@
+import Link from 'next/link';
+import Face from '@/app/face';
+import Level from '@/app/level';
+import { requireUser } from '@/lib/auth';
+import { levelOf, listPoints, listTalks, titleOf } from '@/lib/db';
+import { words } from '@/lib/request';
+import { cefrOf, overallScore } from '@/lib/score';
+import { partnerOf } from '@/lib/situations';
+import { criteria } from '@/lib/types';
+import Curve, { type Dot } from './curve';
+import RedoIntro from './redo-intro';
+
+export const dynamic = 'force-dynamic';
+export const generateMetadata = async () => ({ title: (await words()).progress.title });
+
+const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+
+export default async function Page() {
+  const user = await requireUser();
+  const w = await words();
+  const day = (at: number) =>
+    new Date(at).toLocaleDateString(w.locale, { day: 'numeric', month: 'long' });
+  const talks = listTalks(user.id);
+  const scored = talks
+    .map((t) => ({ t, score: overallScore(t.report) }))
+    .filter((x) => x.score !== null)
+    .reverse();
+  const dots: Dot[] = scored.map(({ t, score }) => ({
+    id: t.id,
+    at: t.createdAt,
+    title: `${partnerOf(t.situation).name}, ${titleOf(t, w)}`,
+    score: score!,
+  }));
+  const solved = listPoints(user.id).filter((p) => p.state === 'mastered').length;
+  const minutes = Math.round(talks.reduce((n, t) => n + t.spentMs, 0) / 60_000);
+  const [first, last] = [dots[0], dots.at(-1)];
+  const level = levelOf(user.id);
+  const rows = criteria.flatMap((key) => {
+    const marks = scored
+      .map(({ t }) => t.report!.criteria.find((c) => c.key === key)?.score)
+      .filter((n): n is number => n != null)
+      .slice(-3);
+    return marks.length ? [{ key, now: Math.round(mean(marks) * 10) }] : [];
+  });
+
+  if (!last) {
+    return (
+      <main className="page">
+        <header className="top">
+          <div>
+            <h1>{w.progress.empty}</h1>
+            <p className="lead">{w.progress.emptyLead}</p>
+            <Link className="button primary" href="/">
+              {w.common.callSomeone}
+            </Link>
+          </div>
+          <span className="avatar sun">
+            <Face name="maya" />
+          </span>
+        </header>
+      </main>
+    );
+  }
+
+  const gained = last.score - first.score;
+  return (
+    <main className="page">
+      <header>
+        <h1>
+          {dots.length === 1
+            ? w.progress.startingAt(cefrOf(last.score))
+            : gained > 0
+              ? w.progress.gained(w.score.change(gained))
+              : w.progress.youAreAt(cefrOf(last.score))}
+        </h1>
+        <p className="lead">{w.progress.spoken(minutes, solved)}</p>
+      </header>
+      <section className="result">
+        <Level score={last.score} />
+        <div>
+          {level && (
+            <p>
+              Going by your latest calls, people speak to you at <strong>{level}</strong>. Too easy,
+              or too hard?
+            </p>
+          )}
+          <RedoIntro />
+        </div>
+      </section>
+      {dots.length > 1 && (
+        <section>
+          <h2>{w.progress.callAfterCall}</h2>
+          <Curve dots={dots} />
+        </section>
+      )}
+      <section>
+        <h2>{w.progress.detail}</h2>
+        <ul className="criteria short">
+          {rows.map((r) => (
+            <li key={r.key}>
+              <div>
+                <h3>{w.criteria[r.key]}</h3>
+                <span>{w.score.points(r.now)}</span>
+              </div>
+              <span className="bar" aria-hidden="true">
+                <i style={{ width: `${r.now}%` }} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <h2>{w.progress.calls}</h2>
+        <ul className="calls">
+          {talks.map((t) => {
+            const score = overallScore(t.report);
+            const partner = partnerOf(t.situation);
+            return (
+              <li key={t.id}>
+                <Link href={`/calls/${t.id}`}>
+                  <span className={`avatar ${partner.color}`}>
+                    <Face name={partner.face} still />
+                  </span>
+                  <span>
+                    <strong>{partner.name}</strong>
+                    <span className="soft">
+                      {titleOf(t, w)}, {day(t.createdAt)}
+                    </span>
+                  </span>
+                  <span className={score === null ? 'soft' : 'points-won'}>
+                    {score !== null
+                      ? w.score.points(score)
+                      : t.status === 'ready'
+                        ? t.spentMs
+                          ? w.progress.paused
+                          : w.progress.notCalled
+                        : t.status === 'reporting'
+                          ? w.progress.reporting
+                          : t.status === 'done'
+                            ? w.progress.tooShort
+                            : w.progress.reportFailed}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </main>
+  );
+}

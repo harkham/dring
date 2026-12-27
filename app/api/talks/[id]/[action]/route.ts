@@ -1,0 +1,29 @@
+import { withTalk } from '@/app/api/respond';
+import { UserError } from '@/lib/errors';
+import { cues } from '@/lib/prompts';
+import { language } from '@/lib/request';
+import { finish, startVoice, stopVoice, tell } from '@/lib/talks';
+
+type Ctx = { params: Promise<{ id: string; action: string }> };
+
+/** Instructions that the page may send to the partner; the others are kept for the server. */
+const fromPage = ['greet', 'muted', 'unmuted', 'slower', 'words'] as const;
+
+export async function POST(req: Request, { params }: Ctx) {
+  const { id, action } = await params;
+  const body = await req.json().catch(() => ({}));
+  return withTalk(id, async () => {
+    if (action === 'voice') {
+      if (typeof body.sdp !== 'string') throw new UserError('badRequest');
+      return { sdp: await startVoice(id, body.sdp) };
+    }
+    if (action === 'cue') {
+      const cue = fromPage.find((c) => c === body.cue);
+      if (!cue) throw new UserError('badRequest');
+      return tell(id, cues[cue]);
+    }
+    if (action === 'pause') return stopVoice(id);
+    if (action === 'finish') return finish(id, await language());
+    throw new UserError('badRequest');
+  });
+}

@@ -1,3 +1,51 @@
+<img src="assets/icon.svg" width="64" height="64" alt="">
+
 # Dring
 
-Practise spoken English by calling someone.
+**Practise spoken English by calling someone.** Pick a character, talk for a few minutes, hang up. You get your level, your own sentences put better, and short lessons made from your mistakes.
+
+![The home page: Maya, a new colleague, is ready to be called. Below her, the nine other characters and what they talk about](assets/home.webp)
+
+It runs on your machine and on your ChatGPT plan, through [Codex](https://github.com/openai/codex). No API key. The interface, the reports and the lessons are in English or in French. Calls are always in English.
+
+## Run it
+
+You need Node 24, [pnpm](https://pnpm.io), and Codex signed in to a ChatGPT account (`codex login`).
+
+```sh
+pnpm install
+pnpm dev
+```
+
+Then open http://localhost:3220. Without any other setting, the app opens directly, for a single person.
+
+## How it works
+
+1. **First call.** Five minutes with Alex, whose questions get harder as long as you follow. Your starting level comes out of it. You can also set it yourself.
+2. **Calls.** Ten characters, each with a situation, and Robin for a subject of your own. They speak at your level, worked out again from your last three calls, or at the one you choose. During a call you can ask for help, slow them down or mute your microphone.
+3. **Report.** Codex reads the transcript. The app drops any correction of a sentence you did not say, and computes the score itself.
+4. **Lessons.** Each weak point gets one, with eight questions. From 80% of right answers, you can try the point in a call. It only counts as mastered once you use it correctly while speaking, and a new mistake brings it back.
+5. **Progress.** The curve of your scores, and the detail for each criterion.
+
+![A report: the level, then each sentence as it was said and as it could be, with only the words that change marked](assets/report.webp)
+
+The score follows the same scale for every call, whatever the level of the character: A2 from 25 points, B1 from 45, B2 from 65, C1 from 85, C2 from 95. It takes at least 40 words from you. It comes from the text alone: your accent is not judged.
+
+## Several people, with Google
+
+1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create an OAuth client of type "Web application" with the redirect URI `http://localhost:3220/api/auth/callback/google`.
+2. Until the app is "published" at Google, add each person under [Audience](https://console.cloud.google.com/auth/audience), "Test users". Publishing requires a home page and a privacy policy online.
+3. Copy `.env.example` to `.env.local`, then fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+4. Restart the app.
+
+Each account has its own calls, lessons and level. The first person who signs in takes over what was done before. `ALLOWED_EMAILS` limits who can enter, because everyone uses the ChatGPT plan of the machine. For an address online (`BASE_URL`), that list is required.
+
+The app only asks Google for your name and your address, and keeps no token.
+
+## Data and limits
+
+Everything is saved in `data/dring.db`, on your machine. Your voice, the transcripts and your free answers are sent to OpenAI.
+
+Voice goes through an experimental interface of Codex (`thread/realtime/*`, version `v3`), tested with codex-cli 0.179.0. An update of Codex can break it: the code is in [`lib/codex.ts`](lib/codex.ts) and [`lib/talks.ts`](lib/talks.ts). That interface does not let you choose a voice, so all the characters share one.
+
+[Contributing](CONTRIBUTING.md) · [Releases](https://github.com/harkham/dring/releases)
