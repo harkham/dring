@@ -1,0 +1,186 @@
+# Dring on a k3s cluster, with Traefik and cert-manager: https://dring.fabienjegu.fr/
+# Private: Traefik first asks the lobby (/auth/verify) whether the visitor is signed in. Everyone who gets in uses the
+# ChatGPT plan of the owner, so never remove the auth-lobby middleware while BEHIND_LOGIN is set.
+# It lives in the "site" namespace to share its Traefik middlewares. cert-manager gets the certificate (dring-tls) from
+# Let's Encrypt. deploy/deploy.sh replaces IMAGE_TAG with the version it has just built.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dring
+  namespace: site
+spec:
+  selector:
+    app: dring
+  ports:
+    - port: 80
+      targetPort: 3000
+---
+# The SQLite database, and the ChatGPT sign-in of Codex (/data/codex).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dring-data
+  namespace: site
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dring
+  namespace: site
+spec:
+  replicas: 1
+  # SQLite, and voice sessions in memory: never two copies.
+  # (A deployment cuts the current call; what was said is kept, and the call can be picked up again.)
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: dring
+  template:
+    metadata:
+      labels:
+        app: dring
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: dring
+          image: localhost:5000/dring:IMAGE_TAG
+          ports:
+            - containerPort: 3000
+          env:
+            - name: BASE_URL
+              value: https://dring.fabienjegu.fr
+            - name: BEHIND_LOGIN
+              value: "1"
+          # proxy.ts refuses unknown hosts, the address of the pod included: the probes call themselves localhost.
+          readinessProbe:
+            httpGet: &probe
+              path: /icon.svg
+              port: 3000
+              httpHeaders:
+                - { name: Host, value: localhost }
+          livenessProbe:
+            httpGet: *probe
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1536Mi
+          # Traefik needs a moment to learn that this container is leaving: answering a little longer avoids 502 errors.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: dring-data
+---
+# Only Traefik gets in. Out: the DNS of the cluster, then HTTPS to the internet (OpenAI), and nothing on the home
+# network. The voice goes straight from the browser to OpenAI, not through here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dring
+  namespace: site
+spec:
+  podSelector:
+    matchLabels:
+      app: dring
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - { protocol: TCP, port: 3000 }
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+      ports:
+        - { protocol: TCP, port: 443 }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dring
+  namespace: site
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: site-auth-lobby@kubernetescrd,site-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [dring.fabienjegu.fr]
+      secretName: dring-tls
+  rules:
+    - host: dring.fabienjegu.fr
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dring
+                port:
+                  number: 80
+---
+# HTTP is sent to HTTPS.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dring-http
+  namespace: site
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: site-redirect-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: dring.fabienjegu.fr
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dring
+                port:
+                  number: 80

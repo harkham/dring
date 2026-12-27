@@ -38,9 +38,20 @@ The score follows the same scale for every call, whatever the level of the chara
 3. Copy `.env.example` to `.env.local`, then fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 4. Restart the app.
 
-Each account has its own calls, lessons and level. The first person who signs in takes over what was done before. `ALLOWED_EMAILS` limits who can enter, because everyone uses the ChatGPT plan of the machine. For an address online (`BASE_URL`), that list is required.
+Each account has its own calls, lessons and level. The first person who signs in takes over what was done before. `ALLOWED_EMAILS` limits who can enter, because everyone uses the ChatGPT plan of the machine. For an address online (`BASE_URL`), that list is required, unless a login already protects the address (`BEHIND_LOGIN=1`).
 
 The app only asks Google for your name and your address, and keeps no token.
+
+## Put it online
+
+[`deploy/`](deploy) holds what publishes Dring on a k3s cluster, with Traefik and cert-manager. There, Traefik asks for a password before anyone reaches the app, so Dring runs for a single person, without Google.
+
+```sh
+deploy/deploy.sh          # builds the last commit on the server and puts it online
+deploy/connect-codex.sh   # once: signs the Codex of the server in to ChatGPT
+```
+
+Never open that address to everyone: each visitor would spend your ChatGPT plan. The calls are in the `dring-data` volume.
 
 ## Data and limits
 

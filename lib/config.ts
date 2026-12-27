@@ -27,10 +27,12 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  // Online, every visitor would spend the ChatGPT plan of this machine: say who may come in.
-  if (!isLocal(baseUrl) && (!google || !allowed.length))
+  // Online, every visitor would spend the ChatGPT plan of this machine: say who may come in,
+  // unless the reverse proxy asks for a login before anyone reaches the app.
+  const guarded = env.BEHIND_LOGIN?.trim() === '1';
+  if (!isLocal(baseUrl) && !guarded && (!google || !allowed.length))
     throw new Error(
-      'Online, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and ALLOWED_EMAILS are required.',
+      'Online, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and ALLOWED_EMAILS are required, or BEHIND_LOGIN=1 if a login already protects this address.',
     );
   return { baseUrl, google, allowed };
 }

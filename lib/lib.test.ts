@@ -222,6 +222,8 @@ test('partners adapt to the last three reports, comprehension included', () => {
 test('online, sign-in and the guest list are required', () => {
   assert.equal(readConfig({}).google, null);
   assert.throws(() => readConfig({ BASE_URL: 'https://example.com' }));
+  assert.throws(() => readConfig({ BASE_URL: 'https://example.com', BEHIND_LOGIN: '0' }));
+  assert.equal(readConfig({ BASE_URL: 'https://example.com', BEHIND_LOGIN: '1' }).google, null);
   assert.throws(() =>
     readConfig({
       BASE_URL: 'https://example.com',
