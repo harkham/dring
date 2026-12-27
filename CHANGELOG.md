@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/harkham/dring/compare/v0.2.0...v0.3.0) (2026-12-27)
+
+
+### Features
+
+* bring corrected sentences back until they stick ([e21c690](https://github.com/harkham/dring/commit/e21c690f81b4f95734973fee4adcf7aef09ddbd8))
+* keep your own scenes with Robin ([e21c690](https://github.com/harkham/dring/commit/e21c690f81b4f95734973fee4adcf7aef09ddbd8))
+* let the characters remember what you told them ([e21c690](https://github.com/harkham/dring/commit/e21c690f81b4f95734973fee4adcf7aef09ddbd8))
+* play a scene again to place the corrected sentences ([e21c690](https://github.com/harkham/dring/commit/e21c690f81b4f95734973fee4adcf7aef09ddbd8))
+* suggest a call of the day, with a reminder on the phone ([e21c690](https://github.com/harkham/dring/commit/e21c690f81b4f95734973fee4adcf7aef09ddbd8))
+
 ## [0.2.0](https://github.com/harkham/dring/compare/v0.1.0...v0.2.0) (2026-12-27)
 
 

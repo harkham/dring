@@ -1,6 +1,6 @@
 {
   "name": "dring",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Practise spoken English by calling someone. Voice calls, reports and lessons, on your ChatGPT plan.",
   "license": "MIT",
