@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml ./
 
 FROM base AS build
+# First, so that every step carries it: deploy/deploy.sh finds this stage by its label to remove it.
+LABEL dring.stage=build
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY . .
 RUN pnpm exec next build
