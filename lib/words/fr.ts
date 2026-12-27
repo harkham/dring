@@ -15,6 +15,13 @@ export const fr: Words = {
     checkLevel: 'Refaire le point avec Alex',
   },
   nav: {
+    reminder: 'Rappel du jour',
+    noReminder: 'Aucun',
+    at: (hour) => `À ${hour} h`,
+    reminderInstall: 'Pour recevoir un rappel, installe d’abord Dring sur ton écran d’accueil.',
+    reminderBlocked:
+      'Les notifications sont bloquées. Autorise-les pour Dring dans les réglages de ton appareil.',
+    reminderFailed: 'Le rappel n’a pas pu être activé. Réessaie.',
     main: 'Navigation principale',
     call: 'Appeler',
     lessons: 'Leçons',
@@ -103,6 +110,17 @@ export const fr: Words = {
     know: 'Je connais déjà mon niveau',
   },
   home: {
+    today: 'Appel du jour',
+    toWorkOn: (point) => `Cinq minutes sur ton point faible : ${point}.`,
+    dueCards: (n) => `${n} phrase${plural(n)} à revoir`,
+    review: 'Ta révision du jour',
+    scenes: 'Tes scènes',
+    newScene: 'Nouvelle',
+    keepScene: 'Garder cette scène',
+    sceneName: 'Son nom',
+    sceneExample: 'Ma réunion du lundi',
+    keep: 'Garder',
+    deleteScene: 'Supprimer cette scène',
     topic: 'De quoi parle-t-on ?',
     topicExample: 'Tu es un client américain et tu trouves mon projet trop cher.',
     length: 'Durée',
@@ -122,6 +140,10 @@ export const fr: Words = {
   },
 
   call: {
+    again: 'Même scène, en mieux',
+    againTip: 'Deux minutes. Les mêmes questions reviennent : à toi de replacer ces phrases.',
+    toPlace: 'À replacer',
+    placed: 'C’est dit',
     title: 'Appel',
     speaking: (name) => `${name} parle`,
     muted: 'Micro coupé, prends ton temps',
@@ -158,6 +180,19 @@ export const fr: Words = {
     noSound: 'Le son n’a pas pu s’établir. Vérifie ta connexion, puis réessaie.',
   },
   report: {
+    remembers: (name) => `${name} s’en souviendra`,
+    remembersWhy: 'De quoi reprendre la conversation la prochaine fois. Retire ce que tu veux.',
+    forget: (text) => `Oublier : ${text}`,
+    replay: 'Rejouer la scène',
+    replayWhy:
+      'Deux minutes de la même conversation, pour placer ces phrases à l’oral pendant qu’elles sont fraîches.',
+    replayed: (good, total) => `${good} sur ${total}`,
+    replayAgain: 'Rejouer encore',
+    backToReport: 'Revoir le bilan',
+    checkingReplay: 'Alors, c’est passé ?',
+    checkingReplayWait: 'On compare avec la première fois. Quelques secondes suffisent.',
+    notSaid: 'Pas dit cette fois',
+    thisTime: 'Cette fois : ',
     thinking: (name) => `${name} repense à votre appel`,
     onItsWay: (words) =>
       `Tu as dit ${words} mots. Ton bilan arrive dans une minute environ, tu peux quitter la page.`,
@@ -251,6 +286,30 @@ export const fr: Words = {
     next: 'Continuer',
   },
 
+  review: {
+    title: 'Révision',
+    better: 'Tu avais dit ça. Comment le dire en mieux ?',
+    howToSay: 'Comment dit-on ça en anglais ?',
+    aloud: 'Dis-le à voix haute, puis regarde.',
+    show: 'Voir la réponse',
+    knew: 'Je l’avais',
+    notYet: 'Pas encore',
+    leave: 'Quitter la révision',
+    done: (good, total) =>
+      good === total ? 'Tout est là !' : `${good} sur ${total} du premier coup`,
+    comesBack: 'Ce que tu savais revient dans quelques jours, le reste demain.',
+    nothing: 'Rien à revoir aujourd’hui',
+    nothingYet: 'Après chaque appel, tes meilleures corrections reviennent ici au bon moment.',
+    next: (day) => `Prochaine révision ${day}.`,
+    start: 'Commencer',
+    twoMinutes: 'Deux minutes, à voix haute, avec tes propres phrases.',
+  },
+  reminder: {
+    title: (name) => `${name} t’appelle`,
+    body: 'Cinq minutes d’anglais, là, maintenant ?',
+    about: (point) => `Cinq minutes sur ton point faible : ${point}.`,
+  },
+
   progress: {
     title: 'Progrès',
     empty: 'Ta courbe commence au premier appel',
@@ -276,6 +335,9 @@ export const fr: Words = {
   },
 
   errors: {
+    cardNotFound: 'Cette phrase n’existe plus.',
+    noSceneName: 'Donne un nom à ta scène.',
+    tooManyScenes: 'Tu as déjà 30 scènes. Supprimes-en une pour en garder une autre.',
     callNotFound: 'Appel introuvable.',
     pointNotFound: 'Ce point n’existe plus.',
     lessonNotFound: 'Leçon introuvable.',

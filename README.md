@@ -25,13 +25,21 @@ Then open http://localhost:3220. Without any other setting, the app opens direct
 2. **Calls.** Ten characters, each with a situation, and Robin for a subject of your own. They speak at your level, worked out again from your last three calls, or at the one you choose. During a call you can ask for help, slow them down or mute your microphone.
 3. **Report.** Codex reads the transcript. The app drops any correction of a sentence you did not say, and computes the score itself.
 4. **Lessons.** Each weak point gets one, with eight questions. From 80% of right answers, you can try the point in a call. It only counts as mastered once you use it correctly while speaking, and a new mistake brings it back.
-5. **Progress.** The curve of your scores, and the detail for each criterion.
+5. **Review.** Your corrected sentences come back after a day, three days, a week and three weeks. Two minutes, out loud. A phrase used in a call counts as known.
+6. **Progress.** The curve of your scores, and the detail for each criterion.
 
 ![On a phone: choosing who to call, a report, the progress and a lesson](assets/phone.webp)
 
 ![A report: the level, then each sentence as it was said and as it could be, with only the words that change marked](assets/report.webp)
 
 The score follows the same scale for every call, whatever the level of the character: A2 from 25 points, B1 from 45, B2 from 65, C1 from 85, C2 from 95. It takes at least 40 words from you. It comes from the text alone: your accent is not judged.
+
+Between two calls:
+
+- **Call of the day.** The home page picks one person and one of your weak points, for five minutes. In the settings, a reminder can reach your phone at the hour you choose, unless you already called that day. On an iPhone, the app must first be on the home screen.
+- **Memory.** Each character remembers what you told them and asks for news. Every report shows what will be remembered, and you can remove any of it.
+- **Same scene again.** After a report, two more minutes of the same conversation to place your corrected sentences, ticked as you say them.
+- **Your own scenes.** Describe your Monday meeting to Robin once, give it a name, and replay it whenever you want.
 
 ## Several people, with Google
 
@@ -59,7 +67,7 @@ Never open that address to everyone: each visitor would spend your ChatGPT plan.
 
 ## Data and limits
 
-Everything is saved in `data/dring.db`, on your machine. Your voice, the transcripts and your free answers are sent to OpenAI.
+Everything is saved in `data/dring.db`, on your machine. Your voice, the transcripts and your free answers are sent to OpenAI. A reminder, if you turn it on, goes through the notification service of your browser (Google, Apple, Mozilla or Microsoft), encrypted.
 
 Voice goes through an experimental interface of Codex (`thread/realtime/*`, version `v3`), tested with codex-cli 0.179.0. An update of Codex can break it: the code is in [`lib/codex.ts`](lib/codex.ts) and [`lib/talks.ts`](lib/talks.ts). That interface does not let you choose a voice, so all the characters share one.
 

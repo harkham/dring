@@ -1,4 +1,5 @@
 import { countWords, MIN_WORDS } from './score.ts';
+import { findSituation } from './situations.ts';
 import { criteria, type Message, type Report } from './types.ts';
 
 export const normalize = (s: string) =>
@@ -22,7 +23,11 @@ export function cleanReport(report: Report, messages: Message[], known: string[]
   const enough = countWords(mine.join(' ')) >= MIN_WORDS;
 
   const weak = (enough ? report.weakPoints : [])
-    .map((p) => ({ ...p, name: known.find((k) => same(k, p.name)) ?? p.name.trim() }))
+    .map((p) => ({
+      ...p,
+      name: known.find((k) => same(k, p.name)) ?? p.name.trim(),
+      situation: findSituation(p.situation ?? '')?.id,
+    }))
     .filter((p, i, all) => p.name && all.findIndex((o) => same(o.name, p.name)) === i)
     .slice(0, 4);
 
@@ -39,6 +44,10 @@ export function cleanReport(report: Report, messages: Message[], known: string[]
         said(c.said) && !same(c.said, c.better) && all.findIndex((o) => same(o.said, c.said)) === i,
     ),
     weakPoints: weak,
+    memory: (report.memory ?? [])
+      .map((m) => m.trim())
+      .filter(Boolean)
+      .slice(0, 4),
     mastered: known.filter(
       (k) =>
         enough && report.mastered.some((r) => same(r, k)) && !weak.some((w) => same(w.name, k)),

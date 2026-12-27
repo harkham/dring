@@ -1,11 +1,20 @@
 import Link from 'next/link';
 import { after } from 'next/server';
 import { requireUser } from '@/lib/auth';
+import { PER_REVIEW } from '@/lib/cards';
 import { codex } from '@/lib/codex';
-import { levelOf, listPoints, listTalks, titleOf } from '@/lib/db';
-import { words } from '@/lib/request';
+import {
+  callOfTheDay,
+  dueCards,
+  levelOf,
+  listPoints,
+  listScenes,
+  listTalks,
+  titleOf,
+} from '@/lib/db';
+import { timeZone, words } from '@/lib/request';
 import { overallScore } from '@/lib/score';
-import { INTRO, partnerOf, situations } from '@/lib/situations';
+import { INTRO, partnerOf } from '@/lib/situations';
 import pkg from '@/package.json';
 import Caller from './caller';
 import Face from './face';
@@ -53,14 +62,13 @@ export default async function Page() {
 
   const paused = talks.find((t) => t.status === 'ready' && t.spentMs > 0);
   const point = listPoints(user.id).find((p) => p.state !== 'mastered');
-  // Suggest someone not called yet, or else the one called the longest ago.
-  const lastCall = (id: string) => talks.find((t) => t.situation === id)?.createdAt ?? 0;
-  const suggested = situations.reduce((best, s) => (lastCall(s.id) < lastCall(best.id) ? s : best));
+  const today = callOfTheDay(user.id, await timeZone());
+  const due = Math.min(dueCards(user.id).length, PER_REVIEW);
 
   return (
     <main className="page">
-      <Caller first={suggested.id} level={level} />
-      {(paused || point) && (
+      <Caller today={today} level={level} scenes={listScenes(user.id)} />
+      {(paused || due > 0 || point) && (
         <ul className="next">
           {paused && (
             <li>
@@ -75,7 +83,20 @@ export default async function Page() {
               </Link>
             </li>
           )}
-          {point && (
+          {due > 0 && (
+            <li>
+              <Link href="/review">
+                <span className="avatar mint">
+                  <Icon name="cards" />
+                </span>
+                <span>
+                  <span className="soft">{w.home.review}</span>
+                  <strong>{w.home.dueCards(due)}</strong>
+                </span>
+              </Link>
+            </li>
+          )}
+          {point && !due && (
             <li>
               <Link href={`/lessons#point-${point.id}`}>
                 <span className="avatar sun">

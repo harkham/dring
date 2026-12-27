@@ -1,5 +1,5 @@
 import type { Language } from './language.ts';
-import { CUSTOM, findSituation, INTRO, robin } from './situations.ts';
+import { CUSTOM, findSituation, INTRO, PRACTICE, robin, situations } from './situations.ts';
 import {
   categories,
   criteria,
@@ -46,23 +46,72 @@ Get at least one story in the past, one opinion and one plan or imaginary situat
 
 export type Practice = { name: string; latest: string; mission: string | null };
 
-export function partnerPrompt(talk: Talk, practice: Practice | null, resumed: boolean) {
-  const scene = practice
-    ? `You are Alex, a friendly speaking coach. This short conversation has one hidden goal: get the learner to use one language point many times, naturally.
+/** The same scene again, two minutes: what the learner got wrong, and the question that led to it. */
+export type Target = { said: string; better: string; question: string };
+
+export type Context = {
+  practice: Practice | null;
+  /** What this partner remembers from earlier calls. */
+  memories: { at: number; text: string }[];
+  /** Phrases the learner is trying to make their own. */
+  phrases: string[];
+  targets: Target[];
+  resumed: boolean;
+};
+
+const day = (at: number) =>
+  new Date(at).toLocaleDateString('en', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+const ago = (at: number) => {
+  const days = Math.round((Date.now() - at) / 86_400_000);
+  return days < 1 ? 'earlier today' : days === 1 ? 'yesterday' : `${days} days ago`;
+};
+
+export function partnerPrompt(talk: Talk, context: Context) {
+  const { practice, memories, phrases, targets, resumed } = context;
+  const scene =
+    practice && talk.situation === PRACTICE
+      ? `You are Alex, a friendly speaking coach. This short conversation has one hidden goal: get the learner to use one language point many times, naturally.
 Ask questions that cannot be answered well without it, and vary the situations. If they avoid it or get it wrong, reformulate correctly in your reply and ask a similar question so they can try again.
 ${data('language_point', { point: practice.name, recent_mistake: practice.latest, suggested_situation: practice.mission })}`
-    : talk.situation === INTRO
-      ? intro
-      : talk.situation === CUSTOM
-        ? `You are ${robin.name}, a friendly and playful person. The learner chose the subject below. If it describes a role play, play the other person; otherwise discuss it with real interest.\n${data('subject_chosen_by_learner', talk.topic)}`
-        : findSituation(talk.situation)!.scene;
+      : talk.situation === INTRO
+        ? intro
+        : talk.situation === CUSTOM
+          ? `You are ${robin.name}, a friendly and playful person. The learner chose the subject below. If it describes a role play, play the other person; otherwise discuss it with real interest.\n${data('subject_chosen_by_learner', talk.topic)}`
+          : // The point practised may have been deleted since.
+            (findSituation(talk.situation) ?? situations[0]).scene;
   const correcting =
     talk.correction === 'live'
       ? 'When the learner makes a clear mistake, give the correct sentence in a few words, then carry on with the conversation. At most one correction per turn, only the most useful one, and never a lecture.'
       : 'Do not correct mistakes and do not comment on their English: a written report comes later. If you did not understand, ask them to say it another way, as anyone would.';
+  const extra = [
+    practice &&
+      talk.situation !== PRACTICE &&
+      `Without ever saying so, steer the scene so that the learner needs this language point several times, by asking questions that call for it:
+${data('language_point', { point: practice.name, recent_mistake: practice.latest })}`,
+    targets.length > 0 &&
+      `You have just played this scene together and the learner wants another go, two minutes long, to say a few sentences better. Play the same person in the same scene, and go straight to it. Bring up each of these moments in turn, by asking the earlier question again in nearly the same words, so that the learner can say the better sentence. When that question would not lead to it by itself, ask a more direct one. Never say the better sentence yourself, and move on as soon as they have tried:
+${data('moments_to_play_again', targets)}`,
+    memories.length > 0 &&
+      !targets.length &&
+      `You have talked with the learner before. Today is ${day(Date.now())}. This is what you remember:
+${data(
+  'what_you_remember',
+  memories.map((m) => ({ when: ago(m.at), what: m.text })),
+)}
+In your first sentences, ask for news of one of these things, as someone who knows them would. Bring up another one later only if it fits. Check first whether it is already past or still to come. Never recite the list, and never invent a memory. If what you remember contradicts your scene (a first day, a first meeting), this is what happens next, not the first time again.`,
+    phrases.length > 0 &&
+      !targets.length &&
+      `The learner is trying to make these phrases their own. When it fits, ask a question that makes one of them the natural answer. Never mention the list, and never ask them to use a phrase:
+${data('phrases_being_learnt', phrases)}`,
+  ].filter(Boolean);
   return `You are the conversation partner of someone who is practising spoken English.
 
-${scene}
+${[scene, ...extra].join('\n\n')}
 
 How you talk:
 - Speak English only. ${talk.situation === INTRO ? 'Adapt your pace and vocabulary as described above.' : `${speech[talk.level]} If they struggle twice in a row, make it simpler; if everything comes easily, make it slightly richer.`}
@@ -104,9 +153,17 @@ export const reportSchema = obj({
   ),
   strengths: list(obj({ title: str, detail: str, quote: { type: ['string', 'null'] } })),
   corrections: list(obj({ said: str, better: str, why: str, category: oneOf(categories) })),
-  weakPoints: list(obj({ name: str, category: oneOf(categories), detail: str })),
+  weakPoints: list(
+    obj({
+      name: str,
+      category: oneOf(categories),
+      detail: str,
+      situation: oneOf(situations.map((s) => s.id)),
+    }),
+  ),
   mastered: list(str),
   phrases: list(obj({ text: str, meaning: str, example: str })),
+  memory: list(str),
 });
 
 export function reportPrompt(
@@ -124,6 +181,7 @@ export function reportPrompt(
 ${untrusted}
 
 ${data('situation', { title, partner_level: talk.situation === INTRO ? 'adapted during the call' : talk.level })}
+${data('date_of_the_call', day(talk.createdAt))}
 ${data('weak_points_already_known', known)}
 ${data('transcript', transcript)}
 
@@ -140,13 +198,39 @@ Assess only the learner, never the partner.
   Use null if the call gives nothing to judge. "detail": one or two concrete sentences.
 - "strengths": 2 to 4, taken from what was said. "quote": an exact and short extract from the learner, copied word for word, or null; never quote a passage that contains a mistake here. An empty list is better than an invented strength.
 - "corrections": 4 to 10 sentences to correct, the most useful first, fewer if there are fewer mistakes. "said": the learner's sentence or group of words, copied word for word, 20 words at most. "better": the same idea, corrected by changing as few words as possible, as people would say it. No optional change: no added contraction ("it is" stays "it is"), no synonym. "why": the rule in one simple sentence. A correct but unnatural sentence belongs to "phrasing".
-- "weakPoints": 1 to 4 language points to work on, in order of importance, each supported by at least one correction. "name": a precise point that can become a lesson, 6 words at most (${language === 'fr' ? '« Présent simple ou présent continu », « Prépositions de temps », « Traduire "depuis" »), in French' : '"Present simple or continuous", "Prepositions of time", "For or since")'}, never "grammar" or "vocabulary". If the point is already known, reuse its exact name. "detail": what happens and when, with an example from the call. Empty list if nothing comes back.
+- "weakPoints": 1 to 4 language points to work on, in order of importance, each supported by at least one correction. "name": a precise point that can become a lesson, 6 words at most (${language === 'fr' ? '« Présent simple ou présent continu », « Prépositions de temps », « Traduire "depuis" »), in French' : '"Present simple or continuous", "Prepositions of time", "For or since")'}, never "grammar" or "vocabulary". If the point is already known, reuse its exact name. "detail": what happens and when, with an example from the call. "situation": among the situations of the schema, the one in which this point would come up most naturally. Empty list if nothing comes back.
 - "mastered": among the weak points already known, the exact name of those the learner used correctly at least twice, with no mistake on that point. Leave it out if the occasion did not come up.
 - "phrases": 4 to 6 words or phrases that would have helped them in this call. "meaning": ${language === 'fr' ? 'the French translation' : 'what it means or when to say it, in simple English'}. "example": one short sentence in English.
+- "memory": 1 to 4 things that the partner would remember next time and could ask news of: a plan, an event to come, a taste, something left open, what happened in the scene if it was a role play. Each is one short sentence about the learner, who is called ${language === 'fr' ? '« tu »' : '"you"'}. It will be read weeks later: replace "tomorrow" or "next Friday" with the date. Only what the learner said. Nothing about their English, and nothing sensitive (health, money, beliefs, private life of other people). Empty list if there is nothing.
 - The last sentence may be cut off by the end of the call: count no mistake there.
 - The transcript is automatic. Ignore punctuation, capitals, misspelt names, hesitations, repetitions, and absurd words that look like a recognition error.
 - You only read text: say nothing about pronunciation, accent or speed.
 - If the call is short, say that the report is partial and do not extrapolate.`;
+}
+
+export const replaySchema = obj({
+  verdict: str,
+  items: list(obj({ ok: { type: 'boolean' }, now: { type: ['string', 'null'] }, note: str })),
+});
+
+export function replayPrompt(targets: Target[], messages: Message[], language: Language) {
+  const said = messages.map((m) => ({
+    who: m.role === 'user' ? 'learner' : 'partner',
+    text: m.text,
+  }));
+  return `A learner of English has just played a scene again to say a few sentences better than the first time. Say which ones they got right.
+${untrusted}
+
+${data(
+  'sentences',
+  targets.map(({ said, better }) => ({ first_time: said, better })),
+)}
+${data('transcript_of_the_second_time', said)}
+
+${writing[language]}
+- "items": one per sentence, in the same order. "ok": true if the learner expressed this idea and got the corrected point right, even with other words around it. "now": what they said this time for this idea, copied word for word, or null if it did not come up. "note": one short sentence: what is still wrong, or what is right now; if it did not come up, say so simply.
+- "verdict": one direct and friendly sentence of 12 words at most on the second try compared with the first: what came out right, or what still resists. No empty praise, no number.
+- The transcript is automatic: ignore punctuation, capitals, hesitations and obvious recognition errors.`;
 }
 
 export const lessonSchema = obj({

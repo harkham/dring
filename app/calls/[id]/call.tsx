@@ -7,6 +7,7 @@ import Working from '@/app/working';
 import { api } from '@/lib/api';
 import type { Level, TalkView } from '@/lib/types';
 import { explain } from '@/lib/words';
+import ReplayView from './replay';
 import ReportView from './report';
 import Room from './room';
 
@@ -39,6 +40,7 @@ export default function Call({ initial, level }: { initial: TalkView; level: Lev
     if (status === 'done' && initial.status !== 'done') router.refresh();
   }, [status, initial.status, router]);
 
+  if (status === 'done' && talk.replay) return <ReplayView talk={talk} />;
   if (status === 'done') return <ReportView talk={talk} level={level} />;
   if (status === 'ready') return <Room talk={talk} refresh={refresh} />;
 
@@ -55,8 +57,8 @@ export default function Call({ initial, level }: { initial: TalkView; level: Lev
         <Working
           face={talk.partner.face}
           color={talk.partner.color}
-          title={w.report.thinking(talk.partner.name)}
-          text={w.report.onItsWay(talk.words)}
+          title={talk.replayOf ? w.report.checkingReplay : w.report.thinking(talk.partner.name)}
+          text={talk.replayOf ? w.report.checkingReplayWait : w.report.onItsWay(talk.words)}
         />
       ) : (
         <section className="blank">

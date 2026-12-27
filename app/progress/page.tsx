@@ -121,18 +121,23 @@ export default async function Page() {
                     <span className="soft">{titleOf(t, w)}</span>
                   </span>
                   <span>
-                    <span className={score === null ? 'soft' : 'points-won'}>
-                      {score !== null
-                        ? w.score.points(score)
-                        : t.status === 'ready'
-                          ? t.spentMs
-                            ? w.progress.paused
-                            : w.progress.notCalled
-                          : t.status === 'reporting'
-                            ? w.progress.reporting
-                            : t.status === 'done'
-                              ? w.progress.tooShort
-                              : w.progress.reportFailed}
+                    <span className={score === null && !t.replay ? 'soft' : 'points-won'}>
+                      {t.replay
+                        ? w.report.replayed(
+                            t.replay.items.filter((i) => i.ok).length,
+                            t.replay.items.length,
+                          )
+                        : score !== null
+                          ? w.score.points(score)
+                          : t.status === 'ready'
+                            ? t.spentMs
+                              ? w.progress.paused
+                              : w.progress.notCalled
+                            : t.status === 'reporting'
+                              ? w.progress.reporting
+                              : t.status === 'done'
+                                ? w.progress.tooShort
+                                : w.progress.reportFailed}
                     </span>
                     <span className="soft">{day(t.createdAt)}</span>
                   </span>

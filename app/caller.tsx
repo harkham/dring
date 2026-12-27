@@ -3,9 +3,11 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useWords } from '@/app/language';
 import { CUSTOM, type Partner, robin, type SituationId, situations } from '@/lib/situations';
-import { type Level, levels } from '@/lib/types';
+import type { Today } from '@/lib/today';
+import { type Level, levels, type Scene } from '@/lib/types';
 import Face from './face';
 import Icon from './pictogram';
+import Scenes from './scenes';
 import Split from './split';
 import { place, useAction } from './use-action';
 
@@ -46,17 +48,29 @@ function Dial({
   );
 }
 
-export default function Caller({ first, level }: { first: SituationId; level: Level }) {
-  const [id, setId] = useState<SituationId>(first);
+export default function Caller({
+  today,
+  level,
+  scenes,
+}: {
+  today: Today & { done: boolean };
+  level: Level;
+  scenes: Scene[];
+}) {
+  const [id, setId] = useState<SituationId>(today.situation);
   const w = useWords();
   const [topic, setTopic] = useState('');
-  const [minutes, setMinutes] = useState('10');
+  const [chosenMinutes, setMinutes] = useState('');
   const [speaks, setSpeaks] = useState('auto');
   const [correction, setCorrection] = useState('after');
   const { busy, error, go } = useAction();
   const strip = useRef<HTMLUListElement>(null);
   const { partner } = contacts.find((c) => c.id === id)!;
   const { title, hint } = w.situations[id];
+  const daily = !today.done && id === today.situation;
+  // The call of the day is short on purpose; the length chosen by hand always wins.
+  const minutes = chosenMinutes || (daily ? '5' : '10');
+  const point = daily ? today.point : null;
 
   // On a phone the contacts scroll sideways: the chosen one stays in view.
   useEffect(() => {
@@ -71,7 +85,14 @@ export default function Caller({ first, level }: { first: SituationId; level: Le
   const call = (e: FormEvent) => {
     e.preventDefault();
     void go(() =>
-      place({ situation: id, topic, level: speaks, minutes: Number(minutes), correction }),
+      place({
+        situation: id,
+        topic,
+        level: speaks,
+        minutes: Number(minutes),
+        correction,
+        pointId: point?.id,
+      }),
     );
   };
 
@@ -82,9 +103,10 @@ export default function Caller({ first, level }: { first: SituationId; level: Le
       stage={
         <>
           <div className="who">
+            {daily && <p className="daily">{w.home.today}</p>}
             <h1>{partner.name}</h1>
             <p>
-              <strong>{title}.</strong> {hint}.
+              <strong>{title}.</strong> {point ? w.home.toWorkOn(point.name) : `${hint}.`}
             </p>
           </div>
           <p className="bubble" lang="en" key={id}>
@@ -109,19 +131,7 @@ export default function Caller({ first, level }: { first: SituationId; level: Le
         ))}
       </ul>
       <form onSubmit={call}>
-        {id === CUSTOM && (
-          <label className="topic">
-            {w.home.topic}
-            <textarea
-              rows={2}
-              required
-              maxLength={1500}
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder={w.home.topicExample}
-            />
-          </label>
-        )}
+        {id === CUSTOM && <Scenes scenes={scenes} topic={topic} setTopic={setTopic} />}
         <div className="dials">
           <Dial
             label={w.home.length}

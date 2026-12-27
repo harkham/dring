@@ -12,6 +12,13 @@ export const en = {
     checkLevel: 'Check my level again with Alex',
   },
   nav: {
+    reminder: 'Daily reminder',
+    noReminder: 'None',
+    at: (hour: number) => `At ${hour % 12 || 12} ${hour < 12 ? 'am' : 'pm'}`,
+    reminderInstall: 'To get a reminder, first add Dring to your home screen.',
+    reminderBlocked:
+      'Notifications are blocked. Allow them for Dring in the settings of your device.',
+    reminderFailed: 'The reminder could not be turned on. Try again.',
     main: 'Main navigation',
     call: 'Call',
     lessons: 'Lessons',
@@ -94,6 +101,17 @@ export const en = {
     know: 'I already know my level',
   },
   home: {
+    today: 'Today’s call',
+    toWorkOn: (point: string) => `Five minutes on your weak point: ${point}.`,
+    dueCards: (n: number) => (n === 1 ? 'One sentence to review' : `${n} sentences to review`),
+    review: 'Your review for today',
+    scenes: 'Your scenes',
+    newScene: 'New',
+    keepScene: 'Keep this scene',
+    sceneName: 'Its name',
+    sceneExample: 'My Monday meeting',
+    keep: 'Keep',
+    deleteScene: 'Delete this scene',
     topic: 'What is it about?',
     topicExample: 'You are an American client and you find my project too expensive.',
     length: 'Length',
@@ -113,6 +131,10 @@ export const en = {
   },
 
   call: {
+    again: 'Same scene, only better',
+    againTip: 'Two minutes. The same questions come back: now place these sentences.',
+    toPlace: 'To place',
+    placed: 'Said',
     title: 'Call',
     speaking: (name: string) => `${name} is speaking`,
     muted: 'Microphone off, take your time',
@@ -149,6 +171,19 @@ export const en = {
     noSound: 'The sound could not get through. Check your connection, then try again.',
   },
   report: {
+    remembers: (name: string) => `${name} will remember`,
+    remembersWhy: 'Something to pick up from next time. Remove whatever you like.',
+    forget: (text: string) => `Forget: ${text}`,
+    replay: 'Play the scene again',
+    replayWhy:
+      'Two minutes of the same conversation, to say these sentences out loud while they are fresh.',
+    replayed: (good: number, total: number) => `${good} out of ${total}`,
+    replayAgain: 'Once more',
+    backToReport: 'Back to the report',
+    checkingReplay: 'So, how did it go?',
+    checkingReplayWait: 'Comparing with the first time. It only takes a few seconds.',
+    notSaid: 'Not said this time',
+    thisTime: 'This time: ',
     thinking: (name: string) => `${name} is thinking about your call`,
     onItsWay: (words: number) =>
       `You said ${words} words. Your report will be here in about a minute, and you can leave this page.`,
@@ -242,6 +277,30 @@ export const en = {
     next: 'Continue',
   },
 
+  review: {
+    title: 'Review',
+    better: 'You said this. How would you put it better?',
+    howToSay: 'How do you say this?',
+    aloud: 'Say it out loud, then look.',
+    show: 'Show the answer',
+    knew: 'I knew it',
+    notYet: 'Not yet',
+    leave: 'Leave the review',
+    done: (good: number, total: number) =>
+      good === total ? 'You knew them all!' : `${good} out of ${total} first time`,
+    comesBack: 'What you knew comes back in a few days, the rest tomorrow.',
+    nothing: 'Nothing to review today',
+    nothingYet: 'After each call, your best corrections come back here at the right time.',
+    next: (day: string) => `Next review ${day}.`,
+    start: 'Start',
+    twoMinutes: 'Two minutes, out loud, with your own sentences.',
+  },
+  reminder: {
+    title: (name: string) => `${name} is calling`,
+    body: 'Five minutes of English, right now?',
+    about: (point: string) => `Five minutes on your weak point: ${point}.`,
+  },
+
   progress: {
     title: 'Progress',
     empty: 'Your curve starts with your first call',
@@ -268,6 +327,9 @@ export const en = {
 
   /** Messages that the server sends as a key, see lib/errors.ts. */
   errors: {
+    cardNotFound: 'This sentence no longer exists.',
+    noSceneName: 'Give your scene a name.',
+    tooManyScenes: 'You already have 30 scenes. Delete one to keep another.',
     callNotFound: 'Call not found.',
     pointNotFound: 'This point no longer exists.',
     lessonNotFound: 'Lesson not found.',

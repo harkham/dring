@@ -1,3 +1,5 @@
+import type { SituationId } from './situations.ts';
+
 /** Characters drawn in app/face.tsx. */
 export type Face =
   'alex' | 'maya' | 'sam' | 'rachel' | 'olivia' | 'ben' | 'tom' | 'priya' | 'daniel' | 'robin';
@@ -29,10 +31,19 @@ export type Report = {
   criteria: { key: Criterion; score: number | null; detail: string }[];
   strengths: { title: string; detail: string; quote: string | null }[];
   corrections: Fix[];
-  weakPoints: { name: string; category: Category; detail: string }[];
+  /** "situation": the one in which the point comes up most naturally (see lib/situations.ts). */
+  weakPoints: { name: string; category: Category; detail: string; situation?: string }[];
   /** Weak points already known that the learner used correctly this time. */
   mastered: string[];
   phrases: { text: string; meaning: string; example: string }[];
+  /** What the partner will remember next time. Missing from older reports. */
+  memory?: string[];
+};
+
+/** The same scene played again: was each corrected sentence said properly this time? */
+export type Replay = {
+  verdict: string;
+  items: { said: string; better: string; ok: boolean; now: string | null; note: string }[];
 };
 
 export type Message = { role: 'user' | 'assistant'; text: string };
@@ -51,6 +62,9 @@ export type Talk = {
   correction: Correction;
   /** Weak point practised during this call. */
   pointId: number | null;
+  /** The call of which this one plays the scene again. */
+  replayOf: string | null;
+  replay: Replay | null;
   status: Status;
   error: string | null;
   report: Report | null;
@@ -69,7 +83,21 @@ export type Point = {
   seen: number;
   lastSeen: number;
   lesson: { id: string; status: LessonStatus; best: number | null } | null;
+  /** Where it comes up most naturally. */
+  situation: SituationId | null;
 };
+
+/** A sentence to say again a few days later. "fix": the front is what was said. "phrase": the front is the meaning. */
+export type Card = {
+  id: number;
+  kind: 'fix' | 'phrase';
+  front: string;
+  back: string;
+  note: string;
+};
+
+/** A situation written by the learner, to be played again whenever they like. */
+export type Scene = { id: number; name: string; topic: string };
 
 export type TalkView = Omit<Talk, 'topic' | 'userId'> & {
   title: string;
@@ -82,6 +110,8 @@ export type TalkView = Omit<Talk, 'topic' | 'userId'> & {
   /** The learner's share of the words, from 0 to 1. */
   share: number;
   points: Point[];
+  /** When a scene is played again: the sentences to place, and whether they were heard. */
+  targets: { said: string; better: string; heard: boolean }[];
 };
 
 export type LessonStatus = 'writing' | 'failed' | 'ready';

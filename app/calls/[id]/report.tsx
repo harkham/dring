@@ -12,6 +12,7 @@ import { PointActions } from '@/app/point-actions';
 import Redo from '@/app/redo';
 import Say from '@/app/say';
 import Split from '@/app/split';
+import { place, useAction } from '@/app/use-action';
 import { api } from '@/lib/api';
 import { MIN_WORDS } from '@/lib/score';
 import { INTRO } from '@/lib/situations';
@@ -24,11 +25,19 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
   const router = useRouter();
   const w = useWords();
   const [all, setAll] = useState(false);
+  const { busy, error, go } = useAction();
   const r = talk.report!;
   const { score, previousScore, partner } = talk;
   const intro = talk.situation === INTRO;
   const change = score !== null && previousScore !== null ? score - previousScore : null;
   const pointOf = (name: string) => talk.points.find((p) => p.name === name);
+
+  const [memory, setMemory] = useState(r.memory ?? []);
+  const forget = async (text: string) => {
+    setMemory(memory.filter((m) => m !== text));
+    // Shown again if the server did not hear it.
+    await api(`/talks/${talk.id}/forget`, { text }).catch(() => setMemory(memory));
+  };
 
   const remove = async () => {
     await api(`/talks/${talk.id}`, undefined, 'DELETE');
@@ -98,6 +107,28 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
           </>
         ) : (
           <p>{w.report.noCorrection}</p>
+        )}
+        {r.corrections.length > 0 && (
+          <div className={`band ${partner.color}`}>
+            <span className="avatar">
+              <Face name={partner.face} still />
+            </span>
+            <span>{w.report.replayWhy}</span>
+            <button
+              type="button"
+              className="go"
+              disabled={busy}
+              onClick={() => go(() => place({ replayOf: talk.id }))}
+            >
+              <Icon name="phone" />
+              {busy ? w.common.oneMoment : w.report.replay}
+            </button>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
         )}
       </section>
 
@@ -183,6 +214,28 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
                   </p>
                 </div>
                 <Say text={e.text} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {memory.length > 0 && (
+        <section>
+          <h2>{w.report.remembers(partner.name)}</h2>
+          <p className="soft">{w.report.remembersWhy}</p>
+          <ul className="memory">
+            {memory.map((text) => (
+              <li key={text}>
+                <p>{text}</p>
+                <button
+                  type="button"
+                  aria-label={w.report.forget(text)}
+                  title={w.report.forget(text)}
+                  onClick={() => forget(text)}
+                >
+                  <Icon name="close" />
+                </button>
               </li>
             ))}
           </ul>

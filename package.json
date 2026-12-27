@@ -28,7 +28,8 @@
     "better-auth": "1.7.32",
     "next": "16.5.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "web-push": "4.0.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
@@ -37,6 +38,7 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/web-push": "^3.6.4",
     "husky": "^9.1.7",
     "typescript": "^5.9.3"
   },

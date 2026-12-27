@@ -8,6 +8,7 @@ import type { Theme } from '@/lib/theme';
 import type { User } from '@/lib/types';
 import LanguageChoice from './language';
 import Icon from './pictogram';
+import ReminderChoice from './reminder';
 import ThemeChoice from './theme';
 
 const links = [
@@ -53,6 +54,7 @@ function Settings({ theme, user }: { theme: Theme; user: User }) {
         <LanguageChoice />
         <p>{w.nav.theme}</p>
         <ThemeChoice initial={theme} />
+        <ReminderChoice />
         {user.email && (
           <div className="account">
             <strong>{user.name}</strong>
@@ -71,6 +73,12 @@ function Settings({ theme, user }: { theme: Theme; user: User }) {
 export default function Nav({ theme, user }: { theme: Theme; user: User }) {
   const path = usePathname();
   const w = useWords();
+  // The server needs it to know what "today" is.
+  useEffect(() => {
+    const zone = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API is missing from older browsers
+    document.cookie = `timezone=${zone}; path=/; max-age=31536000; samesite=lax`;
+  }, []);
   return (
     <header className="nav">
       <Link href="/" className="brand">

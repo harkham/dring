@@ -26,7 +26,7 @@ const clock = (ms: number) => {
 };
 
 export default function Room({ talk, refresh }: { talk: TalkView; refresh: () => Promise<void> }) {
-  const { id, messages, partner, situation } = talk;
+  const { id, messages, partner, situation, targets } = talk;
   const w = useWords();
   const voice = useVoice(id);
   const { meters, start } = voice;
@@ -128,9 +128,11 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
     ? w.call.ringing
     : messages.length
       ? w.call.goOn
-      : situation === PRACTICE
-        ? w.call.fiveMinutes(talk.title)
-        : w.call.waiting(partner.name);
+      : talk.replayOf
+        ? w.call.again
+        : situation === PRACTICE
+          ? w.call.fiveMinutes(talk.title)
+          : w.call.waiting(partner.name);
 
   return (
     <main className={`room ${partner.color}`} ref={scene}>
@@ -144,7 +146,7 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
         </span>
       </header>
 
-      <div className={live && captions ? 'talk with-captions' : 'talk'}>
+      <div className={live && (captions || targets.length) ? 'talk with-captions' : 'talk'}>
         <div className="person">
           <div className="status" role="status">
             {live ? (
@@ -152,7 +154,13 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
             ) : (
               <>
                 <h1>{invite}</h1>
-                <p>{situation === INTRO && !messages.length ? w.call.introTip : w.call.tip}</p>
+                <p>
+                  {talk.replayOf
+                    ? w.call.againTip
+                    : situation === INTRO && !messages.length
+                      ? w.call.introTip
+                      : w.call.tip}
+                </p>
               </>
             )}
           </div>
@@ -162,6 +170,20 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
             level={live ? partnerLevel : undefined}
           />
         </div>
+        {live && !captions && targets.length > 0 && (
+          <section className="targets" aria-label={w.call.toPlace}>
+            <h2>{w.call.toPlace}</h2>
+            <ul>
+              {targets.map((t) => (
+                <li key={t.better} className={t.heard ? 'ok' : undefined}>
+                  <Icon name="check" />
+                  <span lang="en">{t.better}</span>
+                  {t.heard && <span className="sr">{w.call.placed}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {live && captions && (
           // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so a keyboard must reach it
           <div className="captions" tabIndex={0} role="log" aria-label={w.call.text}>

@@ -1,19 +1,34 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { normalizeAnswer } from './answers.ts';
+import { cardsOf, nextStep, placed, used } from './cards.ts';
 import { dataDir } from './config.ts';
+import type { Language } from './language.ts';
 import { byPriority, type Event, pointState } from './points.ts';
 import { normalize } from './report.ts';
 import { countWords, overallScore, partnerLevel } from './score.ts';
-import { CUSTOM, INTRO, PRACTICE, partnerOf, type SituationId } from './situations.ts';
+import {
+  CUSTOM,
+  findSituation,
+  INTRO,
+  PRACTICE,
+  partnerOf,
+  type SituationId,
+  situations,
+} from './situations.ts';
+import { dateIn, pickToday } from './today.ts';
 import { mergeTurns } from './turns.ts';
 import type {
+  Card,
   Category,
   Lesson,
   LessonView,
   Level,
   Message,
   Point,
+  Replay,
   Report,
+  Scene,
   Talk,
   TalkView,
 } from './types.ts';
@@ -50,9 +65,31 @@ function open() {
       at INTEGER NOT NULL, good INTEGER NOT NULL, total INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS settings (userId TEXT PRIMARY KEY, level TEXT);
+    CREATE TABLE IF NOT EXISTS cards (
+      id INTEGER PRIMARY KEY, userId TEXT NOT NULL, talkId TEXT NOT NULL REFERENCES talks(id) ON DELETE CASCADE,
+      key TEXT NOT NULL, kind TEXT NOT NULL, front TEXT NOT NULL, back TEXT NOT NULL, note TEXT NOT NULL,
+      step INTEGER NOT NULL DEFAULT 0, dueAt INTEGER, UNIQUE (userId, key)
+    );
+    CREATE TABLE IF NOT EXISTS scenes (
+      id INTEGER PRIMARY KEY, userId TEXT NOT NULL, name TEXT NOT NULL, topic TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS reminders (
+      endpoint TEXT PRIMARY KEY, userId TEXT NOT NULL, subscription TEXT NOT NULL, hour INTEGER NOT NULL,
+      timeZone TEXT NOT NULL, language TEXT NOT NULL, lastDay TEXT NOT NULL DEFAULT ''
+    );
     CREATE INDEX IF NOT EXISTS talks_user ON talks(userId);
     CREATE INDEX IF NOT EXISTS points_user ON points(userId);
   `);
+  // Columns added after the first versions.
+  const add = (table: string, column: string, type: string) => {
+    const known = db
+      .prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`)
+      .get(column);
+    if (!known) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  };
+  add('talks', 'replayOf', 'TEXT REFERENCES talks(id) ON DELETE CASCADE');
+  add('talks', 'replay', 'TEXT');
+  add('points', 'situation', 'TEXT');
   return db;
 }
 
@@ -62,7 +99,7 @@ export const db = () => (store.dringDb ??= open());
 
 /** Gives this person what was done before accounts existed. */
 export function adoptLocalData(userId: string) {
-  for (const table of ['talks', 'points'])
+  for (const table of ['talks', 'points', 'cards', 'scenes', 'reminders'])
     db().prepare(`UPDATE ${table} SET userId=? WHERE userId='local'`).run(userId);
   db().prepare("UPDATE OR REPLACE settings SET userId=? WHERE userId='local'").run(userId);
 }
@@ -91,15 +128,22 @@ export function setLevel(userId: string, level: Level) {
 /* Calls */
 
 const parseTalk = (row: Record<string, unknown>) =>
-  ({ ...row, report: row.report ? JSON.parse(row.report as string) : null }) as Talk;
+  ({
+    ...row,
+    report: row.report ? JSON.parse(row.report as string) : null,
+    replay: row.replay ? JSON.parse(row.replay as string) : null,
+  }) as Talk;
 
 export function createTalk(
-  t: Pick<Talk, 'userId' | 'situation' | 'topic' | 'level' | 'minutes' | 'correction' | 'pointId'>,
+  t: Pick<
+    Talk,
+    'userId' | 'situation' | 'topic' | 'level' | 'minutes' | 'correction' | 'pointId'
+  > & { replayOf?: string },
 ) {
   const id = crypto.randomUUID();
   db()
     .prepare(
-      "INSERT INTO talks (id, userId, createdAt, situation, topic, level, minutes, correction, pointId, status) VALUES (?,?,?,?,?,?,?,?,?,'ready')",
+      "INSERT INTO talks (id, userId, createdAt, situation, topic, level, minutes, correction, pointId, replayOf, status) VALUES (?,?,?,?,?,?,?,?,?,?,'ready')",
     )
     .run(
       id,
@@ -111,6 +155,7 @@ export function createTalk(
       t.minutes,
       t.correction,
       t.pointId,
+      t.replayOf ?? null,
     );
   return id;
 }
@@ -175,6 +220,7 @@ export function saveReport(id: string, report: Report) {
     const observe = d.prepare(
       'INSERT OR REPLACE INTO observations (talkId, pointId, ok, note) VALUES (?,?,?,?)',
     );
+    const suits = d.prepare('UPDATE points SET situation=? WHERE id=?');
     for (const p of report.weakPoints) {
       const pointId =
         find(p.name) ??
@@ -184,16 +230,153 @@ export function saveReport(id: string, report: Report) {
             .run(userId, p.name, p.category, Date.now()).lastInsertRowid,
         );
       observe.run(id, pointId, 0, p.detail);
+      if (p.situation) suits.run(p.situation, pointId);
     }
     for (const name of report.mastered) {
       const pointId = find(name);
       if (pointId) observe.run(id, pointId, 1, '');
     }
+    const now = Date.now();
+    // A phrase used in a real call counts as a successful review.
+    const messages = getMessages(id);
+    for (const c of dueCards(userId, now))
+      if (c.kind === 'phrase' && used(c.back, messages)) gradeCard(c.id, true, now);
+    const { dueAt } = nextStep(-1, true, now);
+    // The same mistake again: its sentence starts over.
+    const keep = d.prepare(
+      'INSERT INTO cards (userId, talkId, key, kind, front, back, note, dueAt) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(userId, key) DO UPDATE SET step=0, dueAt=excluded.dueAt',
+    );
+    for (const c of cardsOf(report))
+      keep.run(userId, id, normalizeAnswer(c.back), c.kind, c.front, c.back, c.note, dueAt);
     d.exec('COMMIT');
   } catch (e) {
     d.exec('ROLLBACK');
     throw e;
   }
+}
+
+export function saveReplay(id: string, replay: Replay) {
+  db()
+    .prepare("UPDATE talks SET replay=?, status='done', error=NULL WHERE id=?")
+    .run(JSON.stringify(replay), id);
+}
+
+/* What the partners remember */
+
+/** What this partner knows from earlier calls, the most recent first. A subject of one's own is its own story. */
+export const memoriesOf = (talk: Talk) =>
+  listTalks(talk.userId)
+    .filter(
+      (t) =>
+        t.id !== talk.id &&
+        t.createdAt < talk.createdAt &&
+        partnerOf(t.situation).name === partnerOf(talk.situation).name &&
+        (talk.situation !== CUSTOM || t.topic === talk.topic),
+    )
+    .flatMap((t) => (t.report?.memory ?? []).map((text) => ({ at: t.createdAt, text })))
+    .slice(0, 12);
+
+export function forget(talk: Talk, text: string) {
+  if (!talk.report) return;
+  const memory = (talk.report.memory ?? []).filter((m) => m !== text);
+  db()
+    .prepare('UPDATE talks SET report=? WHERE id=?')
+    .run(JSON.stringify({ ...talk.report, memory }), talk.id);
+}
+
+/* Sentences to review */
+
+/** The least known first: they are the ones that fade fastest. */
+export const dueCards = (userId: string, now = Date.now()) =>
+  db()
+    .prepare(
+      'SELECT id, kind, front, back, note FROM cards WHERE userId=? AND dueAt<=? ORDER BY step, dueAt',
+    )
+    .all(userId, now)
+    .map((c) => ({ ...c })) as Card[];
+
+export const nextReview = (userId: string) =>
+  db().prepare('SELECT MIN(dueAt) AS at FROM cards WHERE userId=?').get(userId)?.at as
+    | number
+    | null;
+
+export const ownerOfCard = (id: number) =>
+  (db().prepare('SELECT userId FROM cards WHERE id=?').get(id)?.userId as string | undefined) ??
+  null;
+
+export function gradeCard(id: number, right: boolean, now = Date.now()) {
+  const card = db().prepare('SELECT step FROM cards WHERE id=?').get(id);
+  if (!card) return;
+  const { step, dueAt } = nextStep(card.step as number, right, now);
+  db().prepare('UPDATE cards SET step=?, dueAt=? WHERE id=?').run(step, dueAt, id);
+}
+
+/** Phrases the partners can bring into the conversation. */
+export const phrasesToUse = (userId: string) =>
+  db()
+    .prepare(
+      "SELECT back FROM cards WHERE userId=? AND kind='phrase' AND dueAt IS NOT NULL ORDER BY dueAt LIMIT 4",
+    )
+    .all(userId)
+    .map((c) => c.back as string);
+
+/* Scenes of one's own */
+
+export const listScenes = (userId: string) =>
+  db()
+    .prepare('SELECT id, name, topic FROM scenes WHERE userId=? ORDER BY name')
+    .all(userId)
+    .map((s) => ({ ...s })) as Scene[];
+
+export const addScene = (userId: string, name: string, topic: string) =>
+  Number(
+    db().prepare('INSERT INTO scenes (userId, name, topic) VALUES (?,?,?)').run(userId, name, topic)
+      .lastInsertRowid,
+  );
+
+export const deleteScene = (userId: string, id: number) =>
+  db().prepare('DELETE FROM scenes WHERE id=? AND userId=?').run(id, userId);
+
+/* Reminders */
+
+export type Reminder = {
+  endpoint: string;
+  userId: string;
+  subscription: string;
+  hour: number;
+  timeZone: string;
+  language: Language;
+  lastDay: string;
+};
+export const listReminders = () => db().prepare('SELECT * FROM reminders').all() as Reminder[];
+
+export function saveReminder(r: Omit<Reminder, 'lastDay'>) {
+  db()
+    .prepare(
+      'INSERT INTO reminders (endpoint, userId, subscription, hour, timeZone, language) VALUES (?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET userId=excluded.userId, subscription=excluded.subscription, hour=excluded.hour, timeZone=excluded.timeZone, language=excluded.language',
+    )
+    .run(r.endpoint, r.userId, r.subscription, r.hour, r.timeZone, r.language);
+}
+export const markReminded = (endpoint: string, day: string) =>
+  db().prepare('UPDATE reminders SET lastDay=? WHERE endpoint=?').run(day, endpoint);
+export const deleteReminder = (endpoint: string) =>
+  db().prepare('DELETE FROM reminders WHERE endpoint=?').run(endpoint);
+
+/* The call of the day */
+
+const calledOn = (t: Talk, date: string, timeZone: string | undefined) =>
+  t.spentMs > 0 && !t.replayOf && dateIn(timeZone, t.createdAt) === date;
+
+/** Someone not called yet, or else the one called the longest ago. */
+export function callOfTheDay(userId: string, timeZone: string | undefined, now = Date.now()) {
+  const talks = listTalks(userId);
+  const date = dateIn(timeZone, now);
+  const lastCall = (id: string) => talks.find((t) => t.situation === id)?.createdAt ?? 0;
+  const oldest = situations.reduce((a, b) => (lastCall(b.id) < lastCall(a.id) ? b : a)).id;
+  return {
+    ...pickToday(date, listPoints(userId), oldest),
+    done: talks.some((t) => calledOn(t, date, timeZone)),
+  };
 }
 
 /* Weak points */
@@ -208,8 +391,14 @@ const observationsOf = (pointId: number) =>
 
 export function listPoints(userId: string): Point[] {
   const rows = db()
-    .prepare('SELECT id, name, category, createdAt FROM points WHERE userId=?')
-    .all(userId) as { id: number; name: string; category: Category; createdAt: number }[];
+    .prepare('SELECT id, name, category, createdAt, situation FROM points WHERE userId=?')
+    .all(userId) as {
+    id: number;
+    name: string;
+    category: Category;
+    createdAt: number;
+    situation: string | null;
+  }[];
   return rows
     .map((p) => {
       const seen = observationsOf(p.id);
@@ -238,6 +427,7 @@ export function listPoints(userId: string): Point[] {
         lastSeen: wrong[0]?.at ?? p.createdAt,
         // A plain copy: React refuses SQLite rows, which have no prototype.
         lesson: lesson ? ({ ...lesson } as unknown as Point['lesson']) : null,
+        situation: findSituation(p.situation ?? '')?.id ?? null,
       };
     })
     .sort(byPriority);
@@ -326,6 +516,20 @@ export function toLessonView(lesson: Lesson): LessonView {
   return { ...lesson, point: point.name, attempts: attempts.map((a) => ({ ...a })) };
 }
 
+/* A scene played again */
+
+/** The sentences to place this time, with the question that led to each of them. */
+export function targetsOf(talk: Talk) {
+  const before = talk.replayOf ? getTalk(talk.replayOf) : null;
+  const messages = before ? getMessages(before.id) : [];
+  return (before?.report?.corrections ?? []).slice(0, 4).map(({ said, better }) => {
+    const at = messages.findIndex(
+      (m) => m.role === 'user' && normalize(m.text).includes(normalize(said)),
+    );
+    return { said, better, question: at > 0 ? messages[at - 1].text : '' };
+  });
+}
+
 /* What the browser sees */
 
 export function titleOf(t: Talk, words: Words) {
@@ -361,6 +565,11 @@ export function toView(t: Talk, words: Words): TalkView {
     partner: partnerOf(t.situation),
     previousScore: before ? overallScore(before.report) : null,
     share: mine + others ? mine / (mine + others) : 0,
+    targets: targetsOf(t).map(({ said, better }) => ({
+      said,
+      better,
+      heard: placed(said, better, messages),
+    })),
     points: names.length ? listPoints(userId).filter((p) => names.includes(normalize(p.name))) : [],
   };
 }

@@ -4,7 +4,8 @@ import Icon from '@/app/pictogram';
 import { PointActions } from '@/app/point-actions';
 import Split from '@/app/split';
 import { requireUser } from '@/lib/auth';
-import { listPoints } from '@/lib/db';
+import { PER_REVIEW } from '@/lib/cards';
+import { dueCards, listPoints } from '@/lib/db';
 import { words } from '@/lib/request';
 import type { PointState } from '@/lib/types';
 
@@ -14,7 +15,9 @@ export const generateMetadata = async () => ({ title: (await words()).lessons.ti
 const states: PointState[] = ['learning', 'to_check', 'mastered'];
 
 export default async function Page() {
-  const points = listPoints((await requireUser()).id);
+  const { id } = await requireUser();
+  const points = listPoints(id);
+  const due = Math.min(dueCards(id).length, PER_REVIEW);
   const w = await words();
   return (
     <main className="page">
@@ -32,6 +35,18 @@ export default async function Page() {
             {w.common.callSomeone}
           </Link>
         </Split>
+      )}
+      {due > 0 && (
+        <Link className="band mint" href="/review">
+          <span className="avatar">
+            <Face name="alex" still />
+          </span>
+          <span>
+            <strong>{w.home.dueCards(due)}</strong>
+            {w.review.twoMinutes}
+          </span>
+          <span className="button go">{w.review.start}</span>
+        </Link>
       )}
       {states.map((state) => {
         const list = points.filter((p) => p.state === state);

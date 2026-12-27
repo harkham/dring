@@ -7,15 +7,26 @@ import {
   getTalk,
   lessonsOf,
   listPoints,
+  memoriesOf,
+  phrasesToUse,
+  saveReplay,
   saveReport,
   setTalkStatus,
+  targetsOf,
   titleOf,
 } from './db.ts';
 import { type ErrorKey, KnownError, UserError } from './errors.ts';
 import type { Language } from './language.ts';
-import { cues, partnerPrompt, reportPrompt, reportSchema } from './prompts.ts';
+import {
+  cues,
+  partnerPrompt,
+  replayPrompt,
+  replaySchema,
+  reportPrompt,
+  reportSchema,
+} from './prompts.ts';
 import { cleanReport } from './report.ts';
-import type { Message, Report } from './types.ts';
+import type { Message, Replay, Report } from './types.ts';
 import { wordsIn } from './words/index.ts';
 import { spaced } from './words/spaced.ts';
 
@@ -35,6 +46,28 @@ export function recoverReport(id: string) {
     setTalkStatus(id, 'report_failed', 'interrupted' satisfies ErrorKey);
 }
 
+/** A scene played again: only its sentences are checked. It gives no score, since they were known in advance. */
+async function writeReplay(id: string, language: Language) {
+  const targets = targetsOf(getTalk(id)!);
+  const messages = getMessages(id);
+  const { verdict, items } = await askJson<Replay>(
+    replayPrompt(targets, messages, language),
+    replaySchema,
+    'low',
+  );
+  const replay = {
+    verdict,
+    items: targets.map(({ said, better }, i) => ({
+      said,
+      better,
+      ok: items[i]?.ok ?? false,
+      now: items[i]?.now ?? null,
+      note: items[i]?.note ?? '',
+    })),
+  };
+  saveReplay(id, language === 'fr' ? spaced(replay) : replay);
+}
+
 async function writeReport(id: string, language: Language) {
   const talk = getTalk(id)!;
   const messages = getMessages(id);
@@ -43,6 +76,7 @@ async function writeReport(id: string, language: Language) {
     .slice(0, 60);
   jobs.add(id);
   try {
+    if (talk.replayOf) return await writeReplay(id, language);
     const report = await askJson<Report>(
       reportPrompt(talk, titleOf(talk, wordsIn('en')), messages, known, language),
       reportSchema,
@@ -116,7 +150,13 @@ export async function startVoice(id: string, sdp: string): Promise<string> {
     latest: point.latest,
     mission: lessonsOf(point.id).find((l) => l.content)?.content?.mission ?? null,
   };
-  const instructions = partnerPrompt(talk, practice, history.length > 0);
+  const instructions = partnerPrompt(talk, {
+    practice,
+    memories: memoriesOf(talk),
+    phrases: phrasesToUse(talk.userId),
+    targets: targetsOf(talk),
+    resumed: history.length > 0,
+  });
   try {
     await client.call('thread/realtime/start', {
       threadId,
@@ -136,7 +176,8 @@ export async function startVoice(id: string, sdp: string): Promise<string> {
     const left = Math.max(talk.minutes * 60_000 - talk.spentMs, 60_000);
     const cue = (text: string) => void tell(id, text).catch(() => {});
     timers.push(
-      setTimeout(() => cue(cues.soon), Math.max(left - 60_000, 30_000)),
+      // Two minutes are too short to be told that one is left.
+      ...(talk.replayOf ? [] : [setTimeout(() => cue(cues.soon), Math.max(left - 60_000, 30_000))]),
       setTimeout(() => cue(cues.over), left),
       // Safety net: a forgotten tab must not use up the quota.
       setTimeout(() => void stopVoice(id), left + 3 * 60_000),

@@ -1,4 +1,5 @@
 import { withTalk } from '@/app/api/respond';
+import { forget } from '@/lib/db';
 import { UserError } from '@/lib/errors';
 import { cues } from '@/lib/prompts';
 import { language } from '@/lib/request';
@@ -12,7 +13,7 @@ const fromPage = ['greet', 'muted', 'unmuted', 'slower', 'words'] as const;
 export async function POST(req: Request, { params }: Ctx) {
   const { id, action } = await params;
   const body = await req.json().catch(() => ({}));
-  return withTalk(id, async () => {
+  return withTalk(id, async (talk) => {
     if (action === 'voice') {
       if (typeof body.sdp !== 'string') throw new UserError('badRequest');
       return { sdp: await startVoice(id, body.sdp) };
@@ -23,6 +24,10 @@ export async function POST(req: Request, { params }: Ctx) {
       return tell(id, cues[cue]);
     }
     if (action === 'pause') return stopVoice(id);
+    if (action === 'forget') {
+      if (typeof body.text !== 'string') throw new UserError('badRequest');
+      return forget(talk, body.text);
+    }
     if (action === 'finish') return finish(id, await language());
     throw new UserError('badRequest');
   });

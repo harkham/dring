@@ -5,7 +5,7 @@ import { words } from '@/lib/request';
 import type { Lesson, Talk, User } from '@/lib/types';
 import { explain } from '@/lib/words';
 
-const missing = async (what: ErrorKey) =>
+export const missing = async (what: ErrorKey) =>
   Response.json({ error: (await words()).errors[what] }, { status: 404 });
 
 /** Runs the action for the signed-in person. A mistake in the request is a 400; the rest almost always comes from Codex. */

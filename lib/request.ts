@@ -6,4 +6,10 @@ import { wordsIn } from './words/index.ts';
 export const language = async () =>
   parseLanguage((await cookies()).get('language')?.value, (await headers()).get('accept-language'));
 
+/** The time zone of the browser (app/nav.tsx): "today" depends on where one is. */
+export const timeZone = async () => {
+  const zone = (await cookies()).get('timezone')?.value;
+  return zone && decodeURIComponent(zone);
+};
+
 export const words = async () => wordsIn(await language());

@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cleanLesson, isRight } from './answers.ts';
+import { cardsOf, nextStep, placed, used } from './cards.ts';
 import { mayEnter, readConfig } from './config.ts';
 import { diffWords } from './diff.ts';
 import { parseLanguage } from './language.ts';
 import { type Event, pointState } from './points.ts';
+import { isPushService } from './push.ts';
 import { cleanReport } from './report.ts';
 import { cefrOf, countWords, overallScore, partnerLevel } from './score.ts';
+import { dateIn, hourIn, pickToday } from './today.ts';
 import { mergeTurns } from './turns.ts';
-import type { Exercise, LessonContent, Report } from './types.ts';
+import type { Exercise, LessonContent, Message, Report } from './types.ts';
 import { wordsIn } from './words/index.ts';
 import { spaced } from './words/spaced.ts';
 
@@ -255,4 +258,89 @@ test('French signs never end up alone on a line', () => {
     z: null,
   });
   assert.equal(wordsIn('fr').home.resume('Au restaurant'), 'Reprendre «\u00a0Au restaurant\u00a0»');
+});
+
+const user = (text: string): Message => ({ role: 'user', text });
+
+test('a card comes back later each time it is known, and tomorrow when it is not', () => {
+  const day = 86_400_000;
+  const days = (step: number, right: boolean) => {
+    const { dueAt } = nextStep(step, right, 0);
+    return dueAt === null ? null : Math.ceil(dueAt / day);
+  };
+  assert.deepEqual(
+    [0, 1, 2, 3].map((s) => days(s, true)),
+    [3, 7, 21, null],
+  );
+  assert.equal(days(2, false), 1);
+  assert.equal(nextStep(2, false, 0).step, 0);
+});
+test('a report gives a few cards, the first ones', () => {
+  const cards = cardsOf(
+    report({
+      corrections: ['a', 'b', 'c', 'd', 'e'].map((s) => fix(s, `${s}!`)),
+      phrases: ['p', 'q'].map((text) => ({ text, meaning: 'm', example: 'e' })),
+    }),
+  );
+  assert.deepEqual(
+    cards.map((c) => c.back),
+    ['a!', 'b!', 'c!', 'd!', 'p', 'q'],
+  );
+});
+test('a phrase counts once it is said, by the learner', () => {
+  assert.ok(used('I’d rather…', [user("Well, I'd rather stay home.")]));
+  assert.ok(!used('I’d rather…', [{ role: 'assistant', text: "I'd rather go." }]));
+  assert.ok(!used('…', [user('Hello.')]));
+});
+test('a correction counts once every changed piece is said, the rest being free', () => {
+  const [said, better] = [
+    'I am working here since three years',
+    'I have been working here for three years',
+  ];
+  assert.ok(placed(said, better, [user('Yes, I have been working there for three years now.')]));
+  assert.ok(!placed(said, better, [user('I am working here for three years.')]));
+  assert.ok(!placed(said, better, [user('Thank you for that.')]));
+  assert.ok(!placed(said, better, []));
+});
+test('the call of the day changes with the date and leaves out what is mastered', () => {
+  const points = [
+    { id: 1, name: 'Past', state: 'learning' as const, situation: 'chat' as const },
+    { id: 2, name: 'Articles', state: 'learning' as const, situation: null },
+    { id: 3, name: 'Questions', state: 'mastered' as const, situation: null },
+  ];
+  const on = (date: string) => pickToday(date, points, 'debate').point?.id;
+  assert.equal(on('2026-12-27'), on('2026-12-27'));
+  assert.deepEqual([on('2026-12-27'), on('2026-12-28')].sort(), [1, 2]);
+  assert.deepEqual(pickToday('2026-12-27', [], 'debate'), { situation: 'debate', point: null });
+});
+test('the day and the hour are those of the learner', () => {
+  const at = Date.UTC(2026, 11, 27, 23, 30);
+  assert.equal(dateIn('Europe/Paris', at), '2026-12-28');
+  assert.equal(hourIn('Europe/Paris', at), 0);
+  assert.equal(dateIn('Nowhere/Land', at), '2026-12-27');
+});
+test('reminders only go to the services of browser makers', () => {
+  assert.ok(isPushService('https://fcm.googleapis.com/fcm/send/abc'));
+  assert.ok(isPushService('https://web.push.apple.com/abc'));
+  for (const url of [
+    'http://fcm.googleapis.com/x',
+    'https://fcm.googleapis.com:8443/x',
+    'https://fcm.googleapis.com.example.com/x',
+    'https://127.0.0.1/x',
+    'x',
+  ])
+    assert.ok(!isPushService(url), url);
+});
+test('a report remembers a few things, and only known situations', () => {
+  const point = { name: 'Past', category: 'grammar' as const, detail: '' };
+  const r = cleanReport(
+    report({
+      memory: [' Has a dog. ', '', 'b', 'c', 'd', 'e'],
+      weakPoints: [{ ...point, situation: 'moon' }],
+    }),
+    messages,
+    [],
+  );
+  assert.deepEqual(r.memory, ['Has a dog.', 'b', 'c', 'd']);
+  assert.equal(r.weakPoints[0].situation, undefined);
 });
