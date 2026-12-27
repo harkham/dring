@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Figtree, Gabarito } from 'next/font/google';
 import { cookies } from 'next/headers';
 import { currentUser } from '@/lib/auth';
@@ -15,6 +15,20 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: { default: 'Dring', template: '%s, Dring' },
     description: (await words()).description,
+    appleWebApp: { title: 'Dring' },
+  };
+}
+
+/** Colours the bar at the top of a phone like the page (--ground in globals.css). */
+export async function generateViewport(): Promise<Viewport> {
+  const [light, dark] = ['#ffffff', '#151130'];
+  const theme = parseTheme((await cookies()).get('theme')?.value);
+  if (theme !== 'auto') return { themeColor: theme === 'dark' ? dark : light };
+  return {
+    themeColor: [
+      { media: '(prefers-color-scheme: light)', color: light },
+      { media: '(prefers-color-scheme: dark)', color: dark },
+    ],
   };
 }
 

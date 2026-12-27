@@ -62,6 +62,8 @@ export function useVoice(id: string) {
         return;
       }
       const audio = new AudioContext();
+      // Phones may create it paused.
+      void audio.resume();
       const pc = new RTCPeerConnection();
       const player = new Audio();
       session.current = { pc, audio, mic, player };

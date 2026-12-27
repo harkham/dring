@@ -90,6 +90,25 @@ export default function Room({ talk, refresh }: { talk: TalkView; refresh: () =>
     };
   }, [live, refresh, meters, partnerLevel]);
 
+  // A phone that goes to sleep cuts the microphone. The lock is lost whenever the page is hidden.
+  useEffect(() => {
+    if (!live || !navigator.wakeLock) return;
+    let lock: WakeLockSentinel | null = null;
+    let over = false;
+    const keep = async () => {
+      if (document.visibilityState !== 'visible') return;
+      lock = await navigator.wakeLock.request('screen').catch(() => null);
+      if (over) void lock?.release();
+    };
+    void keep();
+    document.addEventListener('visibilitychange', keep);
+    return () => {
+      over = true;
+      document.removeEventListener('visibilitychange', keep);
+      void lock?.release();
+    };
+  }, [live]);
+
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
     try {

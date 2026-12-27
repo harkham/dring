@@ -51,6 +51,8 @@ deploy/deploy.sh          # builds the last commit on the server and puts it onl
 deploy/connect-codex.sh   # once: signs the Codex of the server in to ChatGPT
 ```
 
+From a phone, the address can be installed like an app: _Install app_ in the menu of Chrome, or _Share > Add to Home Screen_ in Safari. Only its name and its icons are served without the password.
+
 Never open that address to everyone: each visitor would spend your ChatGPT plan. The calls are in the `dring-data` volume.
 
 ## Data and limits

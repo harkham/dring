@@ -13,6 +13,7 @@ FROM base
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 COPY --from=build --chown=node:node /app/.next ./.next
+COPY public ./public
 RUN mkdir -p /data && chown node:node /data
 USER node
 # /data: the calls, and the ChatGPT sign-in of Codex, which renews itself.

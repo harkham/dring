@@ -162,6 +162,47 @@ spec:
                 port:
                   number: 80
 ---
+# The name and the icons of the app, and nothing else, without the login: a phone that installs the app asks for them
+# without saying who is signed in.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dring-install
+  namespace: site
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: site-security-headers@kubernetescrd
+    # By default Traefik prefers the longest rule: this makes sure that these win over "/", which asks for the login.
+    traefik.ingress.kubernetes.io/router.priority: "1000"
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [dring.fabienjegu.fr]
+      secretName: dring-tls
+  rules:
+    - host: dring.fabienjegu.fr
+      http:
+        paths:
+          - path: /manifest.webmanifest
+            pathType: Exact
+            backend: &dring
+              service:
+                name: dring
+                port:
+                  number: 80
+          - path: /icon-192.png
+            pathType: Exact
+            backend: *dring
+          - path: /icon-512.png
+            pathType: Exact
+            backend: *dring
+          - path: /icon-maskable.png
+            pathType: Exact
+            backend: *dring
+          - path: /apple-icon.png
+            pathType: Exact
+            backend: *dring
+---
 # HTTP is sent to HTTPS.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
