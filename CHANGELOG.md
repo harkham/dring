@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.4.0](https://github.com/harkham/dring/compare/v0.3.0...v0.4.0) (2026-12-27)
+
+
+### Features
+
+* call back by itself when the line drops ([7763f0e](https://github.com/harkham/dring/commit/7763f0ec85bd53e8af2ecd5cac55f13835139925))
+* listen to a story and answer questions about it ([7763f0e](https://github.com/harkham/dring/commit/7763f0ec85bd53e8af2ecd5cac55f13835139925))
+* prepare a real conversation from a job offer or an email ([7763f0e](https://github.com/harkham/dring/commit/7763f0ec85bd53e8af2ecd5cac55f13835139925))
+* show how many calls the ChatGPT plan still allows ([7763f0e](https://github.com/harkham/dring/commit/7763f0ec85bd53e8af2ecd5cac55f13835139925))
+* sum up each week ([7763f0e](https://github.com/harkham/dring/commit/7763f0ec85bd53e8af2ecd5cac55f13835139925))
+
 ## [0.3.0](https://github.com/harkham/dring/compare/v0.2.0...v0.3.0) (2026-12-27)
 
 
