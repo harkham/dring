@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/harkham/dring/compare/v0.5.0...v0.6.0) (2026-12-28)
+
+
+### Features
+
+* **report:** analyse each answer and measure real progress ([fb3b1bd](https://github.com/harkham/dring/commit/fb3b1bda17e1598184776df0319e085c04b1e685))
+
 ## [0.5.0](https://github.com/harkham/dring/compare/v0.4.0...v0.5.0) (2026-12-27)
 
 
