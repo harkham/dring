@@ -289,11 +289,18 @@ button:disabled {
   padding: 18px var(--side);
 }
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font:
     850 1.6rem / 1 var(--display),
     sans-serif;
   letter-spacing: -0.03em;
   text-decoration: none;
+}
+.logo {
+  width: 1.36em;
+  flex: none;
 }
 .tabs {
   display: flex;
@@ -1032,6 +1039,144 @@ summary .icon {
   border-radius: 20px 20px 6px 20px;
   background: var(--go);
   color: var(--on-go);
+}
+
+.focus {
+  background: var(--bg);
+  color: var(--dark);
+  border-radius: 28px;
+  padding: 24px clamp(20px, 3vw, 32px) 26px;
+}
+.focus h2 {
+  font-size: 1.05rem;
+}
+.focus p {
+  margin-top: 8px;
+  max-width: 42ch;
+  font:
+    750 clamp(1.35rem, 2.6vw, 1.9rem) / 1.25 var(--display),
+    sans-serif;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+.habit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px 32px;
+}
+.habit + .habit {
+  margin-top: 40px;
+}
+.focus + .habit {
+  margin-top: 28px;
+}
+.habit h3 {
+  font-size: 1.25rem;
+  margin-bottom: 4px;
+}
+.habit h3 a {
+  text-decoration-color: var(--edge);
+}
+.habit > div:first-child > p {
+  max-width: 62ch;
+}
+.sentences {
+  grid-column: 1 / -1;
+}
+.accuracy,
+.record {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.accuracy span:last-child::first-letter {
+  text-transform: uppercase;
+}
+.accuracy .bar {
+  flex: none;
+  width: 96px;
+}
+.record > span {
+  display: flex;
+  gap: 4px;
+}
+.record i {
+  display: flex;
+  align-items: flex-end;
+  width: 9px;
+  height: 28px;
+  border-radius: 5px;
+  background: color-mix(in srgb, #ff8b79 60%, var(--ground));
+  overflow: hidden;
+}
+.record b {
+  flex: 1;
+  background: #6fdcae;
+}
+.figures {
+  width: 100%;
+  max-width: 560px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.figures :is(th, td) {
+  padding: 13px 0 13px 14px;
+  text-align: right;
+  font-weight: 400;
+}
+.figures th[scope="row"] {
+  padding-left: 0;
+  text-align: left;
+  font-weight: 650;
+}
+.figures th[scope="col"],
+.figures td:nth-child(2):not(:last-child) {
+  color: var(--soft);
+}
+.figures thead :is(th, td) {
+  padding-block: 0 4px;
+  font-size: 0.92rem;
+}
+.figures tbody tr {
+  border-bottom: 1px solid var(--line);
+}
+.figures td:last-child {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.figures .better::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #6fdcae;
+}
+.two > div {
+  display: grid;
+  gap: 40px;
+  align-content: start;
+}
+.won {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px 40px;
+}
+.won a {
+  color: var(--soft);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration-color: var(--edge);
+}
+.won .better {
+  font-size: 1.14rem;
+  font-weight: 650;
 }
 
 /* Lessons */
@@ -2227,6 +2372,8 @@ body:has(.room) .nav {
     width: 100%;
   }
   .two,
+  .won,
+  .habit,
   .words,
   .page > section > .points {
     grid-template-columns: minmax(0, 1fr);

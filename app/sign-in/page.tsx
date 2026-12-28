@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import Face from '@/app/face';
 import LanguageChoice from '@/app/language';
+import Logo from '@/app/logo';
 import { currentUser } from '@/lib/auth';
 import { words } from '@/lib/request';
 import GoogleButton from './google-button';
@@ -22,7 +23,10 @@ export default async function Page({
   return (
     <main className="welcome-page sky">
       <div className="hello">
-        <p className="brand">Dring</p>
+        <p className="brand">
+          <Logo />
+          Dring
+        </p>
         <h1>{w.heading}</h1>
         <p>{w.lead}</p>
         <GoogleButton />

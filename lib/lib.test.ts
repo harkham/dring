@@ -6,15 +6,24 @@ import { cardsOf, nextStep, placed, used } from './cards.ts';
 import { mayEnter, readConfig } from './config.ts';
 import { diffWords } from './diff.ts';
 import { parseLanguage } from './language.ts';
+import { cleanTurns, type Figures, figuresOf, growthOf, paceOf, timer } from './pace.ts';
 import { type Event, pointState } from './points.ts';
 import { isPushService } from './push.ts';
 import { quotaFrom } from './quota.ts';
-import { applyProof, cleanReport, groundReport, type RawReport } from './report.ts';
+import {
+  type Appraisal,
+  applyProof,
+  assemble,
+  type Findings,
+  focusOf,
+  ground,
+  merge,
+} from './report.ts';
 import { cefrOf, countWords, overallScore, partnerLevel } from './score.ts';
-import { goalFrom } from './syllabus.ts';
+import { goalFrom, type PointKey } from './syllabus.ts';
 import { dateIn, hourIn, pickToday } from './today.ts';
 import { mergeTurns } from './turns.ts';
-import type { Exercise, LessonContent, Message } from './types.ts';
+import type { Exercise, LessonContent, Message, Report } from './types.ts';
 import { addDays, mondayOf, weekAsked } from './week.ts';
 import { wordsIn } from './words/index.ts';
 import { spaced } from './words/spaced.ts';
@@ -25,14 +34,11 @@ const messages = [
   { role: 'assistant' as const, text: 'How long have you been here?' },
   { role: 'user' as const, text: long },
 ];
-const report = (patch: Partial<RawReport> = {}): RawReport => ({
-  verdict: '',
-  summary: '',
+const appraisal = (patch: Partial<Appraisal> = {}): Appraisal => ({
   strengths: [],
-  corrections: [],
-  weakPoints: [],
   used: [],
   phrases: [],
+  memory: [],
   criteria: [
     { key: 'grammar', score: 5, detail: '' },
     { key: 'vocabulary', score: 6, detail: '' },
@@ -46,14 +52,22 @@ const fix = (said: string, better: string, point = 'none') => ({
   category: 'grammar' as const,
   point,
 });
-const marked = (raw: RawReport) => cleanReport(raw, messages, []);
+const uses = (point: string, ...quotes: string[]) => ({ point, quotes });
+const found = (patch: Partial<Findings> = {}): Findings => ({
+  corrections: [],
+  used: [],
+  strengths: [],
+  ...patch,
+});
+const marked = (findings: Findings, known: PointKey[] = [], said: Message[] = messages) =>
+  assemble(appraisal(), ground(findings, said), said, known);
+
+const scored = (criteria: Report['criteria']) =>
+  assemble(appraisal({ criteria }), found(), messages, []);
 
 test('the score is weighted, and missing without grammar or vocabulary', () => {
-  assert.equal(overallScore(cleanReport(report(), messages, [])), 55);
-  assert.equal(
-    overallScore(marked(report({ criteria: [{ key: 'grammar', score: 5, detail: '' }] }))),
-    null,
-  );
+  assert.equal(overallScore(marked(found())), 55);
+  assert.equal(overallScore(scored([{ key: 'grammar', score: 5, detail: '' }])), null);
   assert.equal(overallScore(null), null);
 });
 test('the level follows the score', () => {
@@ -70,108 +84,128 @@ test('the level follows the score', () => {
 });
 test('no score and no opinion on any point when the call is too short', () => {
   const short = [{ role: 'user' as const, text: "Hello, I'm fine." }];
-  const r = cleanReport(
-    report({
+  const r = marked(
+    found({
       corrections: [fix("I'm fine", "I'm good", 'be-have')],
-      used: [{ point: 'be-have', quotes: ["I'm fine"] }],
+      used: [uses('articles', "I'm fine")],
     }),
-    short,
     [],
+    short,
   );
   assert.ok(r.criteria.every((c) => c.score === null));
   assert.deepEqual([r.weakPoints, r.used], [[], []]);
   assert.equal(countWords("Hello, I'm fine."), 3);
 });
 test('drops corrections that are made up, useless, repeated or about the partner', () => {
-  const r = cleanReport(
-    report({
+  const r = marked(
+    found({
       corrections: [
         fix('I am working here since three years', 'I have been working here for three years'),
-        fix('i am working here since three years', "I've worked here for three years"),
+        fix('i am working here since three years', 'I have been working here for three years.'),
         fix('I like it very much', 'I like it, very much.'),
         fix('I have went there', 'I went there'),
         fix('How long have you been here', 'How long were you here'),
       ],
     }),
-    messages,
-    [],
   );
   assert.deepEqual(
     r.corrections.map((c) => c.said),
     ['I am working here since three years'],
   );
 });
-test('weak points are counted from the corrections, whatever the AI says', () => {
+test('the same words said wrong twice count twice, and a hesitation does not hide a mistake', () => {
+  const said = [
+    { role: 'user' as const, text: 'He go home. My work is... is start at six. He go.' },
+  ];
+  const { corrections } = ground(
+    found({
+      corrections: [
+        ...Array.from({ length: 3 }, () => fix('he go', 'he goes')),
+        fix('my work is start', 'my work starts'),
+      ],
+    }),
+    said,
+  );
+  assert.equal(corrections.length, 3);
+});
+test('weak points are counted from the corrections, the most frequent first', () => {
   const r = marked(
-    report({
+    found({
       corrections: [
         fix('are really nice with me', 'are really nice to me', 'adjective-prepositions'),
         fix('I am working here', 'I have been working here', 'for-since'),
         fix('since three years', 'for three years', 'for-since'),
         fix('I like it', 'I love it', 'made-up'),
       ],
-      weakPoints: [
-        { point: 'for-since', detail: ' Three years is a length. ', situation: 'chat' },
-        { point: 'articles', detail: 'No correction shows it.', situation: 'chat' },
-      ],
+      used: [uses('for-since', 'for a long time', 'since three years')],
     }),
   );
   assert.deepEqual(r.weakPoints, [
-    { key: 'for-since', times: 2, detail: 'Three years is a length.', situation: 'chat' },
-    { key: 'adjective-prepositions', times: 1, detail: '', situation: undefined },
+    { key: 'for-since', times: 2, quotes: ['for a long time'], detail: '' },
+    { key: 'adjective-prepositions', times: 1, quotes: [], detail: '' },
   ]);
+  // One sentence of each point before the second one.
   assert.deepEqual(
     r.corrections.map((c) => c.point),
-    ['adjective-prepositions', 'for-since', 'for-since', undefined],
+    ['for-since', 'adjective-prepositions', undefined, 'for-since'],
   );
 });
-test('a point used well needs a real sentence, and two when it has already caused trouble', () => {
-  const used = (point: string, ...quotes: string[]) => ({ point, quotes });
-  const raw = report({
-    corrections: [fix('since three years', 'for three years', 'for-since')],
-    used: [
-      used('linking-ideas', 'so I want to stay', 'So I want to stay.'),
-      used('ing-or-to', 'I want to stay', 'to learn more things'),
-      used('much-many', 'I like it very much'),
-      used('for-since', 'for a long time', 'I like it very much'),
-      used('articles', 'an apple'),
-    ],
-  });
-  assert.deepEqual(
-    marked(raw).used.map((u) => u.key),
-    ['linking-ideas', 'ing-or-to', 'much-many'],
+test('both readings are put together, and only real extracts count', () => {
+  const both = merge(
+    {
+      answers: [{ number: 1, corrections: [] }],
+      right: [uses('linking-ideas', 'so I want to stay')],
+    },
+    appraisal({
+      used: [
+        uses('linking-ideas', 'So I want to stay.', 'because the people are really nice'),
+        uses('ing-or-to', 'I want to stay'),
+        uses('articles', 'an apple'),
+      ],
+    }),
   );
-  assert.deepEqual(
-    cleanReport(raw, messages, ['linking-ideas', 'ing-or-to']).used.map((u) => u.key),
-    ['ing-or-to', 'much-many'],
-  );
+  assert.deepEqual(marked(both, ['ing-or-to']).used, [
+    { key: 'ing-or-to', quotes: ['I want to stay'] },
+    {
+      key: 'linking-ideas',
+      quotes: ['so I want to stay', 'because the people are really nice'],
+    },
+  ]);
 });
-test('the second reading drops what is wrong and moves a correction to its real point', () => {
-  const draft = groundReport(
-    report({
+test('the second reading drops, repairs, and moves a correction to its real point', () => {
+  const draft = ground(
+    found({
       corrections: [
-        fix('never said', 'x', 'articles'),
-        fix('since three years', 'for three years', 'time-prepositions'),
+        fix('since three years', 'since three years ago', 'time-prepositions'),
         fix('I like it very much', 'I like it a lot', 'much-many'),
       ],
-      used: [{ point: 'articles', quotes: ['a long time'] }],
+      used: [uses('articles', 'a long time', 'the product')],
     }),
     messages,
   );
   const r = applyProof(draft, {
     corrections: [
-      { ok: true, point: 'for-since' },
-      { ok: false, point: 'none' },
+      { ok: true, better: 'for three years', point: 'for-since' },
+      { ok: false, better: '', point: 'none' },
     ],
-    used: [{ ok: false }],
+    used: [{ wrong: ['A long time.'] }],
   });
-  assert.deepEqual(
-    r.corrections.map((c) => c.point),
-    ['for-since'],
-  );
-  assert.deepEqual(r.used, []);
+  assert.deepEqual(r.corrections, [fix('since three years', 'for three years', 'for-since')]);
+  assert.deepEqual(r.used, [uses('articles', 'the product')]);
   // An answer cut short changes nothing.
   assert.equal(applyProof(draft, { corrections: [], used: [] }).corrections.length, 2);
+});
+test('the priority is a habit, over all calls, and never a slip', () => {
+  const r = marked(
+    found({
+      corrections: [
+        fix('since three years', 'for three years', 'for-since'),
+        fix('nice with me', 'nice to me', 'adjective-prepositions'),
+      ],
+    }),
+  );
+  assert.equal(focusOf(r, []), null);
+  assert.equal(focusOf(r, [{ key: 'adjective-prepositions', times: 1 }]), 'adjective-prepositions');
 });
 test('the next level: what is left from below first, then what was never heard', () => {
   const goal = goalFrom('A2', [
@@ -209,25 +243,72 @@ test('compares two sentences word by word', () => {
     { from: '', to: 'a lot' },
   ]);
 });
-test('a point is only mastered by speaking', () => {
-  const talk = (at: number, ok: boolean, times = 2): Event =>
-    ok ? { kind: 'talk', at, ok } : { kind: 'talk', at, ok, times };
+const day = 24 * 3_600_000;
+const call = (at: number, times: number, right = 0): Event => ({ kind: 'talk', at, times, right });
+test('a habit is only gone after good calls on different days', () => {
   const lesson = (at: number, score: number): Event => ({ kind: 'lesson', at, score });
-  assert.equal(pointState([talk(1, false), lesson(2, 0.5)]), 'learning');
-  assert.equal(pointState([lesson(2, 0.9), talk(1, false)]), 'to_check');
-  assert.equal(pointState([talk(1, false), lesson(2, 0.9), talk(3, true)]), 'mastered');
+  assert.equal(pointState([call(1, 2), lesson(2, 0.5)]), 'learning');
+  assert.equal(pointState([lesson(2, 0.9), call(1, 2)]), 'to_check');
+  assert.equal(pointState([call(1, 2), lesson(2, 0.9), call(3, 0, 2)]), 'to_check');
+  assert.equal(pointState([call(1, 2), call(2, 0, 2), call(3, 0, 2)]), 'to_check');
+  assert.equal(pointState([call(1, 2), call(2, 0, 2), call(2 + day, 0, 3)]), 'mastered');
+  assert.equal(pointState([call(1, 2), call(2, 0, 2), call(2 + day, 2, 3)]), 'learning');
+  // Once in a call proves little, but it adds up; a single slip among many is fine.
+  assert.equal(pointState([call(1, 2), call(2, 0, 1)]), 'learning');
+  assert.equal(pointState([call(1, 2), call(2, 0, 1), call(2 + day, 0, 1)]), 'to_check');
   assert.equal(
-    pointState([talk(1, false), lesson(2, 0.9), talk(3, true), lesson(4, 0.2)]),
+    pointState([call(1, 2), call(2, 0, 1), call(3, 0, 1), call(day * 2, 0, 1)]),
     'mastered',
   );
-  assert.equal(pointState([talk(1, false), lesson(2, 0.9), talk(3, false)]), 'learning');
+  assert.equal(pointState([call(1, 2), call(2, 1, 6), call(2 + day, 0, 2)]), 'mastered');
 });
 test('one mistake is a slip, two are a habit', () => {
-  const wrong = (at: number, times: number): Event => ({ kind: 'talk', at, ok: false, times });
-  assert.equal(pointState([wrong(1, 1)]), 'noticed');
-  assert.equal(pointState([wrong(1, 2)]), 'learning');
-  assert.equal(pointState([wrong(1, 1), wrong(2, 1)]), 'learning');
-  assert.equal(pointState([wrong(1, 1), { kind: 'talk', at: 2, ok: true }]), 'mastered');
+  assert.equal(pointState([call(1, 1)]), 'noticed');
+  assert.equal(pointState([call(1, 1), call(2, 1)]), 'learning');
+  assert.equal(pointState([call(1, 1), call(2, 0, 2)]), 'mastered');
+  assert.equal(pointState([call(1, 0, 1)]), 'mastered');
+});
+test('the pace leaves out silences that are not hesitation', () => {
+  const done = (role: string, start_ms: number, end_ms: number, transcript = 'one two three') => ({
+    type: 'turn.done',
+    turn: { role, start_ms, end_ms, transcript },
+  });
+  const t = timer();
+  assert.equal(t.hear(done('assistant', 0, 1000)), null);
+  assert.deepEqual(t.hear(done('user', 2200, 3200)), { delay: 1200, ms: 1000, words: 3 });
+  // Two answers in a row: nobody had asked anything before the second one.
+  assert.equal(t.hear(done('user', 9000, 9800))?.delay, null);
+  t.hear(done('assistant', 10_000, 11_000));
+  t.cut();
+  assert.equal(t.hear(done('user', 60_000, 61_000))?.delay, null);
+  assert.equal(t.hear({ type: 'turn.created' }), null);
+});
+test('the pace needs enough speech, and refuses what no one could say', () => {
+  const turn = { delay: 1000, ms: 10_000, words: 20 };
+  assert.deepEqual(paceOf([turn, { ...turn, delay: 3000 }, { ...turn, delay: 1500 }]), {
+    delay: 1.5,
+    speed: 120,
+  });
+  assert.equal(paceOf([turn, turn]), null);
+  assert.deepEqual(
+    cleanTurns([turn, { ms: 1000, words: 900 }, null, { ...turn, delay: -4 }]).map((x) => x.delay),
+    [1000, null],
+  );
+  assert.deepEqual(cleanTurns('x'), []);
+});
+test('progress compares the first calls with the last ones', () => {
+  const of = (mistakes: number, speed: number | null): Figures => ({
+    mistakes,
+    length: 10,
+    delay: null,
+    speed,
+  });
+  assert.equal(growthOf([of(9, 80)]), null);
+  assert.deepEqual(growthOf([of(9, null), of(7, 80), of(3, 100), of(4, 110)]), {
+    before: of(8, 80),
+    now: of(3.5, 105),
+  });
+  assert.equal(figuresOf(messages, 3, null).length, countWords(long));
 });
 
 const exercise = (patch: Partial<Exercise>): Exercise => ({
@@ -341,17 +422,13 @@ test('a "Mmm" from the partner does not cut the sentence in two', () => {
 });
 test('partners adapt to the last three reports, comprehension included', () => {
   const marks = (speak: number, hear: number | null) =>
-    marked(
-      report({
-        criteria: [
-          { key: 'grammar', score: speak, detail: '' },
-          { key: 'vocabulary', score: speak, detail: '' },
-          { key: 'comprehension', score: hear, detail: '' },
-        ],
-      }),
-    );
+    scored([
+      { key: 'grammar', score: speak, detail: '' },
+      { key: 'vocabulary', score: speak, detail: '' },
+      { key: 'comprehension', score: hear, detail: '' },
+    ]);
   assert.equal(partnerLevel([]), null);
-  assert.equal(partnerLevel([null, marked(report({ criteria: [] }))]), null);
+  assert.equal(partnerLevel([null, scored([])]), null);
   assert.equal(partnerLevel([marks(4, null)]), 'A2');
   assert.equal(partnerLevel([marks(4, 8)]), 'B1');
   assert.equal(partnerLevel([marks(10, 10)]), 'C1');
@@ -412,7 +489,7 @@ test('a card comes back later each time it is known, and tomorrow when it is not
   assert.equal(nextStep(2, false, 0).step, 0);
 });
 test('a report gives a few cards, first those that no lesson will take care of', () => {
-  const { corrections: _, ...rest } = marked(report());
+  const { corrections: _, ...rest } = marked(found());
   const cards = cardsOf(
     {
       ...rest,
@@ -474,18 +551,10 @@ test('reminders only go to the services of browser makers', () => {
   ])
     assert.ok(!isPushService(url), url);
 });
-test('a report remembers a few things, and only known situations', () => {
-  const r = cleanReport(
-    report({
-      memory: [' Has a dog. ', '', 'b', 'c', 'd', 'e'],
-      corrections: [fix('since three years', 'for three years', 'for-since')],
-      weakPoints: [{ point: 'for-since', detail: '', situation: 'moon' }],
-    }),
-    messages,
-    [],
-  );
+test('a report remembers a few things', () => {
+  const memory = [' Has a dog. ', '', 'b', 'c', 'd', 'e'];
+  const r = assemble(appraisal({ memory }), found(), messages, []);
   assert.deepEqual(r.memory, ['Has a dog.', 'b', 'c', 'd']);
-  assert.equal(r.weakPoints[0].situation, undefined);
 });
 
 test('the window that runs out first decides how much is left', () => {

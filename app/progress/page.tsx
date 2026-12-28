@@ -1,11 +1,14 @@
 import Link from 'next/link';
+import { Record } from '@/app/accuracy';
 import Face from '@/app/face';
+import FiguresTable from '@/app/figures';
 import Level, { Badge } from '@/app/level';
 import Icon from '@/app/pictogram';
+import { PointActions } from '@/app/point-actions';
 import Split from '@/app/split';
 import { requireUser } from '@/lib/auth';
-import { levelOf, listPoints, listTalks, titleOf, weekOf } from '@/lib/db';
-import { isHabit } from '@/lib/points';
+import { growthFor, levelOf, listPoints, listTalks, titleOf, weekOf, wonOver } from '@/lib/db';
+import { isHabit, toWorkOn } from '@/lib/points';
 import { timeZone, words } from '@/lib/request';
 import { cefrOf, overallScore } from '@/lib/score';
 import { partnerOf } from '@/lib/situations';
@@ -18,6 +21,9 @@ import RedoIntro from './redo-intro';
 
 export const dynamic = 'force-dynamic';
 export const generateMetadata = async () => ({ title: (await words()).progress.title });
+
+/** Sentences shown before and after: enough to feel the change. */
+const WON = 4;
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
@@ -40,7 +46,6 @@ export default async function Page() {
   const points = listPoints(user.id);
   const solved = points.filter((p) => isHabit(p) && p.state === 'mastered').length;
   const minutes = Math.round(talks.reduce((n, t) => n + t.spentMs, 0) / 60_000);
-  const [first, last] = [dots[0], dots.at(-1)];
   const level = levelOf(user.id);
   const rows = criteria.flatMap((key) => {
     const marks = scored
@@ -50,7 +55,7 @@ export default async function Page() {
     return marks.length ? [{ key, now: Math.round(mean(marks) * 10) }] : [];
   });
 
-  if (!last) {
+  if (!dots.length) {
     return (
       <main className="page">
         <Split color="sun" stage={<Face name="maya" />}>
@@ -67,31 +72,55 @@ export default async function Page() {
 
   const zone = await timeZone();
   const week = weekOf(user.id, mondayOf(dateIn(zone, Date.now())), zone);
-  const gained = last.score - first.score;
-  const goal = goalFrom(cefrOf(last.score), points);
+  // One call can go well or badly: the level is the average of the last three, and so is the starting point.
+  const about = (some: Dot[]) => Math.round(mean(some.map((d) => d.score)));
+  const score = about(dots.slice(-3));
+  const size = Math.min(3, Math.floor(dots.length / 2));
+  const gained = size ? about(dots.slice(-size)) - about(dots.slice(0, size)) : 0;
+  const cefr = cefrOf(score);
+  const goal = goalFrom(cefr, points);
+  const next = points.find(toWorkOn);
+  const growth = growthFor(user.id);
+  const won = wonOver(user.id).slice(0, WON);
   return (
     <main className="page">
       <Split
         color={partnerOf(scored.at(-1)!.t.situation).color}
         stage={
           <>
-            <Badge score={last.score} />
+            <Badge score={score} />
             <Face name={partnerOf(scored.at(-1)!.t.situation).face} />
           </>
         }
       >
         <h1>
           {dots.length === 1
-            ? w.progress.startingAt(cefrOf(last.score))
+            ? w.progress.startingAt(cefr)
             : gained > 0
               ? w.progress.gained(w.score.change(gained))
-              : w.progress.youAreAt(cefrOf(last.score))}
+              : w.progress.youAreAt(cefr)}
         </h1>
         <p className="lead">{w.progress.spoken(minutes, solved)}</p>
-        <Level score={last.score} />
+        <Level score={score} />
+        {dots.length > 1 && <p className="soft">{w.progress.averaged(Math.min(3, dots.length))}</p>}
         {level && <p>{w.progress.speaksAt(level)}</p>}
         <RedoIntro />
       </Split>
+      {next && (
+        <section>
+          <h2>{w.progress.priority}</h2>
+          <div className="habit">
+            <div>
+              <h3>
+                <Link href={`/lessons/points/${next.id}`}>{w.points[next.key]}</Link>
+              </h3>
+              <p>{next.latest}</p>
+              <Record record={next.record} />
+            </div>
+            <PointActions point={next} />
+          </div>
+        </section>
+      )}
       <Link className="band lilac" href="/week">
         <span className="avatar">
           <Face name="olivia" still />
@@ -108,6 +137,33 @@ export default async function Page() {
         <section>
           <h2>{w.progress.callAfterCall}</h2>
           <Curve dots={dots} />
+        </section>
+      )}
+      {growth && (
+        <section>
+          <h2>{w.progress.changed}</h2>
+          <FiguresTable {...growth} heads={[w.figures.first, w.figures.now]} />
+          <p className="soft after">{w.progress.changedWhy}</p>
+        </section>
+      )}
+      {won.length > 0 && (
+        <section>
+          <h2>{w.progress.won}</h2>
+          <ul className="won">
+            {won.map(({ key, id, fix, now }) => (
+              <li key={key}>
+                <Link href={`/lessons/points/${id}`}>{w.points[key]}</Link>
+                <p className="said" lang="en">
+                  <span className="sr">{w.progress.wonBefore} </span>
+                  <del>{fix.said}</del>
+                </p>
+                <p className="better" lang="en">
+                  <span className="sr">{w.progress.wonNow} </span>
+                  {now}
+                </p>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       <section>

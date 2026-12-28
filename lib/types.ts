@@ -1,3 +1,5 @@
+import type { Figures, Turn } from './pace.ts';
+import type { Tally } from './points.ts';
 import type { SituationId } from './situations.ts';
 import type { PointKey } from './syllabus.ts';
 
@@ -39,10 +41,12 @@ export type Report = {
   criteria: { key: Criterion; score: number | null; detail: string }[];
   strengths: { title: string; detail: string; quote: string | null }[];
   corrections: Fix[];
-  /** Counted from the corrections. "situation": the one in which the point comes up most naturally. */
-  weakPoints: { key: PointKey; times: number; detail: string; situation?: string }[];
+  /** Counted from the corrections. "quotes": when the same point came out right in this call. */
+  weakPoints: { key: PointKey; times: number; quotes: string[]; detail: string }[];
   /** Points used correctly this time, with the sentences that show it. */
   used: { key: PointKey; quotes: string[] }[];
+  /** The one thing to work on after this call, and how. */
+  focus: { key: PointKey; tip: string } | null;
   phrases: { text: string; meaning: string; example: string }[];
   /** After a story: each question, and whether the answer showed that it was understood. */
   story?: { question: string; ok: boolean; detail: string }[];
@@ -111,9 +115,14 @@ export type Talk = {
   error: string | null;
   report: Report | null;
   spentMs: number;
+  /** The learner's answers, timed. */
+  pace: Turn[];
 };
 
-/** "noticed": a single mistake so far, which may be a slip. */
+/**
+ * "noticed": a single mistake so far, which may be a slip. "to_check": on the right track, to be confirmed in a call
+ * another day.
+ */
 export type PointState = 'noticed' | 'learning' | 'to_check' | 'mastered';
 export type Point = {
   id: number;
@@ -126,6 +135,8 @@ export type Point = {
   /** Number of mistakes, all calls together. */
   times: number;
   lastSeen: number;
+  /** Each call in which it came up, the oldest first. */
+  record: ({ at: number } & Tally)[];
   lesson: { id: string; status: LessonStatus; best: number | null } | null;
   /** Where it comes up most naturally. */
   situation: SituationId | null;
@@ -140,6 +151,9 @@ export type Step = { at: number } & (
       partner: { name: string; face: Face; color: string };
       fixes: Fix[];
       quotes: string[];
+      times: number;
+      right: number;
+      good: boolean;
     }
   | { kind: 'lesson'; lessonId: string; good: number; total: number }
 );
@@ -156,7 +170,7 @@ export type Card = {
 /** A situation written by the learner, to be played again whenever they like. */
 export type Scene = { id: number; name: string; topic: string };
 
-export type TalkView = Omit<Talk, 'topic' | 'userId'> & {
+export type TalkView = Omit<Talk, 'topic' | 'userId' | 'pace'> & {
   title: string;
   partner: { name: string; face: Face; color: string };
   messages: Message[];
@@ -164,6 +178,8 @@ export type TalkView = Omit<Talk, 'topic' | 'userId'> & {
   score: number | null;
   previousScore: number | null;
   words: number;
+  /** What was counted in this call, and on average in the three before. Null when they spoke too little. */
+  figures: { now: Figures; before: Figures | null } | null;
   /** The learner's share of the words, from 0 to 1. */
   share: number;
   points: Point[];

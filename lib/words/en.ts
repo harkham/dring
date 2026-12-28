@@ -208,7 +208,7 @@ export const en = {
     call: (name: string) => `Call ${name}`,
     paused: (name: string) => `Paused call with ${name}`,
     resume: (title: string) => `Resume “${title}”`,
-    readyToTry: 'Ready to try in a call',
+    readyToTry: 'To confirm by speaking',
     helpMost: 'What would help you most',
   },
 
@@ -261,6 +261,12 @@ export const en = {
     noSound: 'The sound could not get through. Check your connection, then try again.',
   },
   report: {
+    focus: 'If you remember only one thing',
+    alsoBack: 'What also comes back',
+    rest: 'Also worth fixing',
+    noRest: 'Nothing else to fix this time.',
+    onItsWayUp: (point: string) => `${point}, getting there`,
+    onItsWayUpWhy: 'It used to trip you up. Get it right again on another day and it is yours.',
     story: 'What you understood',
     storyWhy: 'The whole story is at the bottom of the page.',
     remembers: (name: string) => `${name} will remember`,
@@ -300,11 +306,9 @@ export const en = {
     strengths: 'What you do well',
     fine: 'Also used correctly',
     sorted: (point: string) => `${point}, sorted`,
-    sortedWhy: 'It used to trip you up, and this time you got it right.',
+    sortedWhy: 'It used to trip you up. You got it right on several different days.',
     noStrength: 'Not enough to go on this time. Talk for longer next time.',
     weakPoints: 'What would take you further',
-    noPointShort: 'The call was too short to draw a lesson from.',
-    noPoint: 'No mistake comes back: nothing here needs a lesson.',
     scoreDetail: 'Where your score comes from',
     notJudged: 'not judged',
     accent: 'The score comes from the text of the call: your accent is not judged.',
@@ -319,6 +323,10 @@ export const en = {
   },
 
   lessons: {
+    right: (right: number, total: number) =>
+      `right ${right} time${right === 1 ? '' : 's'} out of ${total}`,
+    rightLast: (right: number, total: number) => `Last call: right ${right} out of ${total}`,
+    cameHalf: (name: string) => `With ${name}, not every time yet`,
     title: 'Lessons',
     heading: 'What trips you up, and how to fix it',
     lead: 'A short lesson written from your own sentences, then a five-minute call to see if it stuck.',
@@ -327,20 +335,18 @@ export const en = {
       'They come from your calls: ring someone, and whatever trips you up becomes a short lesson.',
     states: {
       learning: 'To work on',
-      to_check: 'Lesson passed, to try in a call',
+      to_check: 'On track, to confirm by speaking',
       mastered: 'In the bag',
     },
-    heard: (times: number, calls: number) =>
-      `${times === 1 ? 'One mistake' : `${times} mistakes`} in ${calls === 1 ? 'one call' : `${calls} calls`}`,
     noticed: 'Heard only once',
     noticedWhy: 'Maybe just a slip. If it comes back, it becomes a lesson.',
     alwaysRight: 'You have always got it right so far.',
+    sinceThen: 'One mistake only, and right ever since.',
     journey: 'What happened so far',
     played: (good: number, total: number) => `Lesson: ${good} out of ${total}`,
     cameRight: (name: string) => `With ${name}, it came out right`,
     cameWrong: (name: string, n: number) =>
       `With ${name}, ${n === 1 ? 'one mistake' : `${n} mistakes`}`,
-    best: (percent: number) => `best result: ${percent}%`,
     tryIt: 'Try it with Alex',
     open: 'Open the lesson',
     review: 'Review the lesson',
@@ -451,13 +457,43 @@ export const en = {
     see: 'See your week',
   },
 
+  figures: {
+    title: 'In numbers',
+    names: {
+      mistakes: 'Mistakes per 100 words',
+      length: 'Words per answer',
+      delay: 'Before you answer',
+      speed: 'Speed',
+    },
+    values: {
+      mistakes: (n: number) => n.toLocaleString('en'),
+      length: (n: number) => String(n),
+      delay: (n: number) => `${n.toLocaleString('en')} s`,
+      speed: (n: number) => `${n} words/min`,
+    },
+    none: 'not measured',
+    better: '(better)',
+    usual: 'Usually',
+    thisCall: 'This call',
+    first: 'At first',
+    now: 'Now',
+    apart: 'Counted by the app. They do not change your score.',
+  },
   progress: {
+    averaged: (calls: number) => `Average of your last ${calls} calls.`,
+    priority: 'What to work on now',
+    changed: 'What has changed',
+    changedWhy:
+      'Average of your first calls, then of the latest ones. Stories and replays are left out.',
+    won: 'You used to say, now you say',
+    wonBefore: 'Before: ',
+    wonNow: 'Now: ',
     title: 'Progress',
     empty: 'Your curve starts with your first call',
     emptyLead: 'Every call is scored on the same scale, so you will really see yourself improve.',
     startingAt: (level: string) => `You are starting at ${level}`,
     youAreAt: (level: string) => `You are at ${level}`,
-    gained: (change: string) => `${change} since your first call`,
+    gained: (change: string) => `${change} since you started`,
     spoken: (minutes: number, solved: number) =>
       `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} speaking English${solved ? `, ${solved} weak ${solved > 1 ? 'points' : 'point'} sorted out` : ''}.`,
     speaksAt: (level: string) =>

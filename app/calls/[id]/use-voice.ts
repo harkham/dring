@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWords } from '@/app/language';
 import { api, Refused } from '@/lib/api';
+import { type Turn, timer } from '@/lib/pace';
 import type { Words } from '@/lib/words';
 
 /** "retrying": the line dropped during the call, and the page is calling back by itself. */
@@ -48,6 +49,9 @@ export function useVoice(id: string, timeLeft: () => boolean) {
   const attempt = useRef(0);
   const meters = useRef<Meters | null>(null);
   const me = useRef('');
+  /** Times the answers. The voice does not go through the server, so only the page can. */
+  const clock = useRef(timer());
+  const turns = useRef<Turn[]>([]);
   const mayGoOn = useRef(timeLeft);
   useEffect(() => {
     mayGoOn.current = timeLeft;
@@ -61,6 +65,21 @@ export function useVoice(id: string, timeLeft: () => boolean) {
     pc.onconnectionstatechange = null;
     pc.close();
   }, []);
+
+  /** Gives the server the answers timed since the last time, and keeps them if it does not get them. */
+  const report = useCallback(
+    async <T>(action: 'alive' | 'pause') => {
+      const sent = turns.current;
+      turns.current = [];
+      try {
+        return await api<T>(`/talks/${id}/${action}`, { from: me.current, turns: sent });
+      } catch (e) {
+        turns.current = [...sent, ...turns.current];
+        throw e;
+      }
+    },
+    [id],
+  );
 
   const release = useCallback(() => {
     attempt.current++;
@@ -81,10 +100,10 @@ export function useVoice(id: string, timeLeft: () => boolean) {
   const giveUp = useCallback(
     (why: string) => {
       release();
-      void api(`/talks/${id}/pause`).catch(() => {});
+      void report('pause').catch(() => {});
       setError(why);
     },
-    [id, release],
+    [report, release],
   );
 
   /** Opens the line with the microphone already in hand. "dropped" is called once if it breaks afterwards. */
@@ -108,6 +127,13 @@ export function useVoice(id: string, timeLeft: () => boolean) {
       const channel = pc.createDataChannel('oai-events');
       channel.onopen = () => open();
       channel.onclose = broken;
+      // The times of an event count from the opening of its own line.
+      const { hear, cut } = timer();
+      clock.current = { hear, cut };
+      channel.onmessage = ({ data }) => {
+        const turn = hear(JSON.parse(data));
+        if (turn) turns.current.push(turn);
+      };
       pc.ontrack = ({ streams: [stream] }) => {
         if (!current()) return;
         player.srcObject = stream;
@@ -146,7 +172,7 @@ export function useVoice(id: string, timeLeft: () => boolean) {
       const pulse = setInterval(() => {
         if (!current()) return clearInterval(pulse);
         // One missing answer proves nothing: the voice does not go through this server.
-        api<{ open: boolean }>(`/talks/${id}/alive`, { from: me.current }).then(
+        report<{ open: boolean }>('alive').then(
           ({ open }) => {
             answeredAt = Date.now();
             if (!open) broken();
@@ -156,7 +182,7 @@ export function useVoice(id: string, timeLeft: () => boolean) {
       }, PULSE);
       await api(`/talks/${id}/cue`, { cue: again ? 'back' : 'greet' });
     },
-    [id, w],
+    [id, report, w],
   );
 
   /** The line broke: calls back a few times, waiting for the network and for the page to be looked at. */
@@ -223,8 +249,8 @@ export function useVoice(id: string, timeLeft: () => boolean) {
 
   const stop = useCallback(async () => {
     release();
-    await api(`/talks/${id}/pause`);
-  }, [id, release]);
+    await report('pause');
+  }, [report, release]);
 
   /** Slips a request to the partner: slow down, help, wait. */
   const ask = useCallback(
@@ -237,6 +263,7 @@ export function useVoice(id: string, timeLeft: () => boolean) {
     (value: boolean) => {
       for (const t of gear.current?.mic.getAudioTracks() ?? []) t.enabled = !value;
       setMutedState(value);
+      clock.current.cut();
       ask(value ? 'muted' : 'unmuted');
     },
     [ask],
@@ -245,7 +272,11 @@ export function useVoice(id: string, timeLeft: () => boolean) {
   // Leaving the page must free the microphone and stop the session on the server.
   useEffect(() => {
     const leave = () => {
-      if (gear.current) navigator.sendBeacon(`/api/talks/${id}/pause`);
+      if (gear.current)
+        navigator.sendBeacon(
+          `/api/talks/${id}/pause`,
+          new Blob([JSON.stringify({ turns: turns.current })], { type: 'application/json' }),
+        );
       release();
     };
     window.addEventListener('pagehide', leave);

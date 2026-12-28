@@ -1,3 +1,4 @@
+import type { PointKey } from './syllabus.ts';
 import type { Face } from './types.ts';
 import type { Words } from './words/en.ts';
 
@@ -116,6 +117,40 @@ export const situations: Situation[] = [
     story: 'the strangest call you ever took from a customer',
   },
 ];
+
+/** Who makes each point come up most naturally. The others can come up with anyone. */
+const suits: Partial<Record<PointKey, SituationId>> = {
+  'past-simple': 'memory',
+  'past-continuous': 'memory',
+  'past-perfect': 'memory',
+  'used-to': 'memory',
+  'reported-speech': 'memory',
+  'present-perfect': 'interview',
+  'for-since': 'interview',
+  'modals-past': 'interview',
+  'perfect-continuous': 'interview',
+  'if-imaginary': 'debate',
+  'if-past': 'debate',
+  comparing: 'debate',
+  contrast: 'debate',
+  'linking-ideas': 'debate',
+  'softening-opinions': 'debate',
+  'third-person': 'first-day',
+  'present-forms': 'first-day',
+  'will-going-to': 'meeting',
+  'if-future': 'meeting',
+  'future-perfect': 'meeting',
+  modals: 'meeting',
+  'polite-requests': 'restaurant',
+  'some-any': 'restaurant',
+  'much-many': 'restaurant',
+  uncountable: 'restaurant',
+  questions: 'flight',
+  'indirect-questions': 'flight',
+  passive: 'support',
+  negatives: 'support',
+};
+export const situationFor = (key: PointKey): SituationId | null => suits[key] ?? null;
 
 export const findSituation = (id: string) => situations.find((s) => s.id === id);
 

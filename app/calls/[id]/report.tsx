@@ -2,9 +2,11 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
+import { Accuracy } from '@/app/accuracy';
 import ConfirmDelete from '@/app/confirm';
 import Face from '@/app/face';
+import FiguresTable from '@/app/figures';
 import { useWords } from '@/app/language';
 import Level, { Badge } from '@/app/level';
 import Icon from '@/app/pictogram';
@@ -18,26 +20,85 @@ import { isHabit } from '@/lib/points';
 import { MIN_WORDS } from '@/lib/score';
 import { INTRO } from '@/lib/situations';
 import type { PointKey } from '@/lib/syllabus';
-import type { Level as LevelName, TalkView } from '@/lib/types';
+import type { Fix, Level as LevelName, Report, TalkView } from '@/lib/types';
 
-/** The most useful corrections come first; the others are one tap away. */
 const FIRST = 4;
+
+/** Sentences put better, the most useful first and the others one tap away. */
+function Sentences({
+  fixes,
+  first,
+  children,
+}: {
+  fixes: Fix[];
+  first: number;
+  children?: (fix: Fix) => ReactNode;
+}) {
+  const w = useWords();
+  const [all, setAll] = useState(false);
+  // The same words said twice are counted twice, but read once.
+  const list = fixes.filter(
+    (c, i) => fixes.findIndex((o) => o.said === c.said && o.better === c.better) === i,
+  );
+  return (
+    <div className="sentences">
+      <ul className="redos">
+        {(all ? list : list.slice(0, first)).map((c) => (
+          <li key={c.said + c.better}>
+            <Redo before={c.said} after={c.better}>
+              {c.why}
+              {children?.(c)}
+            </Redo>
+          </li>
+        ))}
+      </ul>
+      {!all && list.length > first && (
+        <button type="button" className="tonal more" onClick={() => setAll(true)}>
+          {w.report.moreCorrections(list.length - first)}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export default function ReportView({ talk, level }: { talk: TalkView; level: LevelName | null }) {
   const router = useRouter();
   const w = useWords();
-  const [all, setAll] = useState(false);
   const { busy, error, go } = useAction();
   const r = talk.report!;
   const { score, previousScore, partner } = talk;
   const intro = talk.situation === INTRO;
   const change = score !== null && previousScore !== null ? score - previousScore : null;
   const pointOf = (key?: PointKey) => talk.points.find((p) => p.key === key);
-  const habit = ({ key }: { key: PointKey }) => isHabit(pointOf(key) ?? { times: 0 });
-  const habits = r.weakPoints.filter(habit);
-  const noticed = r.weakPoints.filter((p) => !habit(p));
-  const sorted = r.used.filter(habit);
+  const back = ({ key }: { key: PointKey }) => isHabit(pointOf(key) ?? { times: 0 });
+  const focus = r.weakPoints.find((p) => p.key === r.focus?.key);
+  const others = r.weakPoints.filter((p) => back(p) && p !== focus);
+  const rest = r.corrections.filter(
+    (c) => c.point !== focus?.key && !others.some((p) => p.key === c.point),
+  );
+  const sorted = r.used.filter(back);
   const fine = r.used.filter((u) => !sorted.includes(u));
+
+  const habit = (p: Report['weakPoints'][number]) => {
+    const point = pointOf(p.key);
+    return (
+      <div className="habit" key={p.key}>
+        <div>
+          <h3>
+            {point ? (
+              <Link href={`/lessons/points/${point.id}`}>{w.points[p.key]}</Link>
+            ) : (
+              w.points[p.key]
+            )}
+          </h3>
+          <p>{p.detail}</p>
+          {p.quotes.length > 0 && <Accuracy times={p.times} right={p.quotes.length} />}
+        </div>
+        {point && <PointActions point={point} />}
+        <Sentences fixes={r.corrections.filter((c) => c.point === p.key)} first={2} />
+      </div>
+    );
+  };
 
   const story = r.story ?? [];
   const [memory, setMemory] = useState(r.memory ?? []);
@@ -116,32 +177,37 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
         </section>
       )}
 
+      {r.focus && focus && (
+        <section>
+          <div className={`focus ${partner.color}`}>
+            <h2>{w.report.focus}</h2>
+            <p>{r.focus.tip}</p>
+          </div>
+          {habit(focus)}
+        </section>
+      )}
+
+      {others.length > 0 && (
+        <section>
+          <h2>{focus ? w.report.alsoBack : w.report.weakPoints}</h2>
+          {others.map(habit)}
+        </section>
+      )}
+
       <section>
-        <h2>{w.report.corrections}</h2>
-        {r.corrections.length ? (
-          <>
-            <ul className="redos">
-              {(all ? r.corrections : r.corrections.slice(0, FIRST)).map((c, i) => (
-                <li key={i}>
-                  <Redo before={c.said} after={c.better}>
-                    {c.why}
-                    {pointOf(c.point) && (
-                      <Link className="to-point" href={`/lessons/points/${pointOf(c.point)!.id}`}>
-                        {w.points[c.point!]}
-                      </Link>
-                    )}
-                  </Redo>
-                </li>
-              ))}
-            </ul>
-            {!all && r.corrections.length > FIRST && (
-              <button type="button" className="tonal more" onClick={() => setAll(true)}>
-                {w.report.moreCorrections(r.corrections.length - FIRST)}
-              </button>
-            )}
-          </>
+        <h2>{focus || others.length ? w.report.rest : w.report.corrections}</h2>
+        {rest.length > 0 ? (
+          <Sentences key="rest" fixes={rest} first={FIRST}>
+            {(c) =>
+              pointOf(c.point) && (
+                <Link className="to-point" href={`/lessons/points/${pointOf(c.point)!.id}`}>
+                  {w.points[c.point!]}
+                </Link>
+              )
+            }
+          </Sentences>
         ) : (
-          <p>{w.report.noCorrection}</p>
+          <p>{r.corrections.length ? w.report.noRest : w.report.noCorrection}</p>
         )}
         {r.corrections.length > 0 && talk.mode === 'talk' && (
           <div className={`band ${partner.color}`}>
@@ -171,13 +237,16 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
         <section>
           <h2>{w.report.strengths}</h2>
           <ul className="plain">
-            {sorted.map((u) => (
-              <li key={u.key}>
-                <h3>{w.report.sorted(w.points[u.key])}</h3>
-                <p>{w.report.sortedWhy}</p>
-                <blockquote lang="en">“{u.quotes[0]}”</blockquote>
-              </li>
-            ))}
+            {sorted.map((u) => {
+              const solved = pointOf(u.key)?.state === 'mastered';
+              return (
+                <li key={u.key}>
+                  <h3>{(solved ? w.report.sorted : w.report.onItsWayUp)(w.points[u.key])}</h3>
+                  <p>{solved ? w.report.sortedWhy : w.report.onItsWayUpWhy}</p>
+                  <blockquote lang="en">“{u.quotes[0]}”</blockquote>
+                </li>
+              );
+            })}
             {r.strengths.map((p, i) => (
               <li key={i}>
                 <h3>{p.title}</h3>
@@ -187,9 +256,18 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
             ))}
           </ul>
           {!r.strengths.length && !r.used.length && <p>{w.report.noStrength}</p>}
+        </section>
+        <div>
+          {talk.figures && (
+            <section>
+              <h2>{w.figures.title}</h2>
+              <FiguresTable {...talk.figures} heads={[w.figures.usual, w.figures.thisCall]} />
+              <p className="soft after">{w.figures.apart}</p>
+            </section>
+          )}
           {fine.length > 0 && (
-            <>
-              <h3 className="apart">{w.report.fine}</h3>
+            <section>
+              <h2>{w.report.fine}</h2>
               <ul className="slips ok">
                 {fine.map((u) => (
                   <li key={u.key} title={u.quotes[0]}>
@@ -197,41 +275,9 @@ export default function ReportView({ talk, level }: { talk: TalkView; level: Lev
                   </li>
                 ))}
               </ul>
-            </>
+            </section>
           )}
-        </section>
-        <section>
-          <h2>{w.report.weakPoints}</h2>
-          <ul className="points">
-            {habits.map((p) => {
-              const point = pointOf(p.key);
-              return (
-                <li key={p.key}>
-                  <div>
-                    <h3>{w.points[p.key]}</h3>
-                    <p>{p.detail}</p>
-                    {point && <p className="soft">{w.lessons.heard(point.times, point.seen)}</p>}
-                  </div>
-                  {point && <PointActions point={point} />}
-                </li>
-              );
-            })}
-          </ul>
-          {!habits.length && <p>{score === null ? w.report.noPointShort : w.report.noPoint}</p>}
-          {noticed.length > 0 && (
-            <>
-              <h3 className="apart">{w.lessons.noticed}</h3>
-              <p className="soft">{w.lessons.noticedWhy}</p>
-              <ul className="slips">
-                {noticed.map((p) => (
-                  <li key={p.key}>
-                    <Link href={`/lessons/points/${pointOf(p.key)!.id}`}>{w.points[p.key]}</Link>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
+        </div>
       </div>
 
       {score !== null && (

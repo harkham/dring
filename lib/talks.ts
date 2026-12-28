@@ -1,4 +1,5 @@
-import { askJson, codex, secondReading } from './codex.ts';
+import { analyse } from './analysis.ts';
+import { askJson, codex } from './codex.ts';
 import {
   addMessage,
   addSpentTime,
@@ -19,19 +20,8 @@ import {
 } from './db.ts';
 import { type ErrorKey, KnownError, UserError } from './errors.ts';
 import type { Language } from './language.ts';
-import {
-  cues,
-  partnerPrompt,
-  proofPrompt,
-  proofSchema,
-  replayPrompt,
-  replaySchema,
-  reportPrompt,
-  reportSchema,
-  storySchema,
-} from './prompts.ts';
+import { cues, partnerPrompt, replayPrompt, replaySchema } from './prompts.ts';
 import { readQuota } from './quota.ts';
-import { applyProof, cleanReport, groundReport, type Proof, type RawReport } from './report.ts';
 import type { Message, Replay } from './types.ts';
 import { wordsIn } from './words/index.ts';
 import { spaced } from './words/spaced.ts';
@@ -96,21 +86,11 @@ async function writeReplay(id: string, language: Language) {
 async function writeReport(id: string, language: Language) {
   const talk = getTalk(id)!;
   const messages = getMessages(id);
-  const known = listPoints(talk.userId).flatMap((p) => (p.seen ? [p.key] : []));
   jobs.add(id);
   try {
     if (talk.replayOf) return await writeReplay(id, language);
-    const raw = await askJson<RawReport>(
-      reportPrompt(talk, titleOf(talk, wordsIn('en')), messages, known, language),
-      talk.mode === 'listen' ? storySchema : reportSchema,
-      'high',
-    );
-    const draft = groundReport(raw, messages);
-    const proof =
-      draft.corrections.length || draft.used.length
-        ? await secondReading<Proof>(proofPrompt(draft, messages), proofSchema)
-        : null;
-    const clean = cleanReport(proof ? applyProof(draft, proof) : draft, messages, known);
+    const title = titleOf(talk, wordsIn('en'));
+    const clean = await analyse(talk, title, messages, listPoints(talk.userId), language);
     saveReport(id, language === 'fr' ? spaced(clean) : clean);
   } catch (e) {
     setTalkStatus(id, 'report_failed', messageOf(e));

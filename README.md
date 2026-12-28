@@ -23,17 +23,17 @@ Then open http://localhost:3220. Without any other setting, the app opens direct
 
 1. **First call.** Five minutes with Alex, whose questions get harder as long as you follow. Your starting level comes out of it. You can also set it yourself.
 2. **Calls.** Ten characters, each with a situation, and Robin for a subject of your own. They speak at your level, worked out again from your last three calls, or at the one you choose. During a call you can ask for help, slow them down or mute your microphone.
-3. **Report.** Codex corrects your sentences and files each mistake under one of 60 points of English. A second reading drops the doubtful corrections. The app itself drops any correction of a sentence you did not say, counts the mistakes and computes the score.
-4. **Weak points.** A single mistake may be a slip: its sentence just goes to review. When it comes back, it becomes a weak point, with its own page: what you said, the lessons, and the call where it came out right.
-5. **Lessons.** Each weak point gets one, which starts from your own sentences. Ten questions, some of them out loud. The next lesson goes back to what you missed. From 80% of right answers, you can try the point in a call. It only counts as mastered once you use it correctly while speaking, at least twice, and a new mistake brings it back.
+3. **Report.** Codex goes through your answers one by one, corrects them and files each mistake under one of 60 points of English. It also picks out where you got the same points right. A second reading drops or repairs the doubtful corrections. The app itself drops any sentence you did not say, counts right and wrong, computes the score and picks the one thing to work on. The words of the report are written last, from what was confirmed.
+4. **Weak points.** A single mistake may be a slip: its sentence just goes to review. When it comes back, it becomes a weak point, with its own page: how often it came out right in each call, what you said, and the lessons.
+5. **Lessons.** Each weak point gets one, which starts from your own sentences. Ten questions, some of them out loud. The next lesson goes back to what you missed. From 80% of right answers, you can try the point in a call. It only counts as mastered once you got it right while speaking, at least three times and on different days. New mistakes bring it back.
 6. **Review.** Your corrected sentences come back after a day, three days, a week and three weeks. Two minutes, out loud. A phrase used in a call counts as known.
-7. **Progress.** The curve of your scores, the detail for each criterion, and the points that make up the next level: used correctly, to work on, or not heard yet.
+7. **Progress.** Your level, averaged over your last three calls, and what to work on now. What has changed since your first calls: mistakes per 100 words, length of your answers, time before you answer, speed. What you used to say next to what you say now. And the points that make up the next level: used correctly, to work on, or not heard yet.
 
 ![On a phone: choosing who to call, a report, the progress and a lesson](assets/phone.webp)
 
-![A report: the level, then each sentence as it was said and as it could be, with only the words that change marked](assets/report.webp)
+![A report: the level, the one thing to remember, then each sentence as it was said and as it could be, with only the words that change marked](assets/report.webp)
 
-The score follows the same scale for every call, whatever the level of the character: A2 from 25 points, B1 from 45, B2 from 65, C1 from 85, C2 from 95. It takes at least 40 words from you. It comes from the text alone: your accent is not judged. In a lesson, you judge yourself what you say out loud: nobody listens before the call.
+The score follows the same scale for every call, whatever the level of the character: A2 from 25 points, B1 from 45, B2 from 65, C1 from 85, C2 from 95. It takes at least 40 words from you. It comes from the text alone: your accent is not judged, and your speed is shown apart. In a lesson, you judge yourself what you say out loud: nobody listens before the call.
 
 The home page shows roughly how many calls your ChatGPT plan still allows, and when it refills. If the line drops, the page calls back by itself and the character picks up where you were. If a real phone call takes the microphone, Dring pauses.
 

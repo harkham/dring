@@ -4,16 +4,17 @@ import { normalizeAnswer } from './answers.ts';
 import { cardsOf, nextStep, placed, used } from './cards.ts';
 import { dataDir } from './config.ts';
 import type { Language } from './language.ts';
-import { byPriority, type Event, isHabit, pointState } from './points.ts';
+import { cleanTurns, type Figures, figuresOf, growthOf, paceOf, type Turn } from './pace.ts';
+import { byPriority, type Event, isGood, isHabit, pointState } from './points.ts';
 import { normalize } from './report.ts';
 import { countWords, overallScore, partnerLevel } from './score.ts';
 import {
   CUSTOM,
-  findSituation,
   INTRO,
   PRACTICE,
   partnerOf,
   type SituationId,
+  situationFor,
   situations,
 } from './situations.ts';
 import { isPointKey, type PointKey } from './syllabus.ts';
@@ -55,7 +56,7 @@ function open() {
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 3000;
     CREATE TABLE IF NOT EXISTS points (
-      id INTEGER PRIMARY KEY, userId TEXT NOT NULL, key TEXT NOT NULL, situation TEXT, createdAt INTEGER NOT NULL,
+      id INTEGER PRIMARY KEY, userId TEXT NOT NULL, key TEXT NOT NULL, createdAt INTEGER NOT NULL,
       UNIQUE (userId, key)
     );
     CREATE TABLE IF NOT EXISTS talks (
@@ -69,7 +70,7 @@ function open() {
     );
     CREATE TABLE IF NOT EXISTS observations (
       talkId TEXT NOT NULL REFERENCES talks(id) ON DELETE CASCADE, pointId INTEGER NOT NULL REFERENCES points(id) ON DELETE CASCADE,
-      times INTEGER NOT NULL, note TEXT NOT NULL, PRIMARY KEY (talkId, pointId)
+      times INTEGER NOT NULL, right INTEGER NOT NULL, note TEXT NOT NULL, PRIMARY KEY (talkId, pointId)
     );
     CREATE TABLE IF NOT EXISTS lessons (
       id TEXT PRIMARY KEY, pointId INTEGER NOT NULL REFERENCES points(id) ON DELETE CASCADE,
@@ -108,6 +109,12 @@ function open() {
   add('talks', 'mode', "TEXT NOT NULL DEFAULT 'talk'");
   add('talks', 'briefId', 'TEXT REFERENCES briefs(id) ON DELETE SET NULL');
   add('cards', 'knownAt', 'INTEGER');
+  add('talks', 'pace', "TEXT NOT NULL DEFAULT '[]'");
+  // Until 0.5, a point used correctly was only written down when it came out right twice.
+  if (!has('observations', 'right')) {
+    add('observations', 'right', 'INTEGER NOT NULL DEFAULT 0');
+    db.exec('UPDATE observations SET right=2 WHERE times=0');
+  }
   return db;
 }
 
@@ -150,8 +157,11 @@ function parseReport(json: string): Report {
   const report = JSON.parse(json);
   return {
     ...report,
-    weakPoints: report.weakPoints.filter((p: { key?: string }) => isPointKey(p.key)),
+    weakPoints: report.weakPoints
+      .filter((p: { key?: string }) => isPointKey(p.key))
+      .map((p: object) => ({ quotes: [], ...p })),
     used: report.used ?? [],
+    focus: report.focus ?? null,
   };
 }
 
@@ -160,6 +170,7 @@ const parseTalk = (row: Record<string, unknown>) =>
     ...row,
     report: row.report ? parseReport(row.report as string) : null,
     replay: row.replay ? JSON.parse(row.replay as string) : null,
+    pace: JSON.parse(row.pace as string),
   }) as Talk;
 
 export function createTalk(
@@ -209,6 +220,15 @@ export function addSpentTime(id: string, ms: number) {
   db().prepare('UPDATE talks SET spentMs = spentMs + ? WHERE id=?').run(Math.round(ms), id);
 }
 
+export function addTurns(id: string, sent: unknown) {
+  const turns = cleanTurns(sent);
+  const before = turns.length && getTalk(id)?.pace;
+  if (!before || before.length > 400) return;
+  db()
+    .prepare('UPDATE talks SET pace=? WHERE id=?')
+    .run(JSON.stringify([...before, ...turns] satisfies Turn[]), id);
+}
+
 export function deleteTalk(id: string) {
   db().prepare('DELETE FROM talks WHERE id=?').run(id);
   // A point that no call supports any more disappears, unless it already has a lesson.
@@ -242,19 +262,18 @@ export function saveReport(id: string, report: Report) {
       id,
     );
     d.prepare('DELETE FROM observations WHERE talkId=?').run(id);
-    const pointId = (key: PointKey, situation?: string) =>
+    const pointId = (key: PointKey) =>
       d
         .prepare(
-          'INSERT INTO points (userId, key, situation, createdAt) VALUES (?,?,?,?) ON CONFLICT(userId, key) DO UPDATE SET situation=COALESCE(excluded.situation, situation) RETURNING id',
+          'INSERT INTO points (userId, key, createdAt) VALUES (?,?,?) ON CONFLICT(userId, key) DO UPDATE SET key=excluded.key RETURNING id',
         )
-        .get(userId, key, situation ?? null, Date.now())!.id as number;
-    // "times": the number of mistakes, and 0 when the point was used correctly.
+        .get(userId, key, Date.now())!.id as number;
     const observe = d.prepare(
-      'INSERT INTO observations (talkId, pointId, times, note) VALUES (?,?,?,?)',
+      'INSERT INTO observations (talkId, pointId, times, right, note) VALUES (?,?,?,?,?)',
     );
     for (const p of report.weakPoints)
-      observe.run(id, pointId(p.key, p.situation), p.times, p.detail);
-    for (const p of report.used) observe.run(id, pointId(p.key), 0, '');
+      observe.run(id, pointId(p.key), p.times, p.quotes.length, p.detail);
+    for (const p of report.used) observe.run(id, pointId(p.key), 0, p.quotes.length, '');
     const now = Date.now();
     // A phrase used in a real call counts as a successful review.
     const messages = getMessages(id);
@@ -515,11 +534,11 @@ export function weekToReview(userId: string, timeZone: string | undefined, now =
 
 /* Points */
 
-type Seen = { times: number; note: string; at: number; talkId: string };
+type Seen = { times: number; right: number; note: string; at: number; talkId: string };
 const observationsOf = (pointId: number) =>
   db()
     .prepare(
-      'SELECT o.times, o.note, o.talkId, t.createdAt AS at FROM observations o JOIN talks t ON t.id = o.talkId WHERE o.pointId=? ORDER BY t.createdAt DESC',
+      'SELECT o.times, o.right, o.note, o.talkId, t.createdAt AS at FROM observations o JOIN talks t ON t.id = o.talkId WHERE o.pointId=? ORDER BY t.createdAt DESC',
     )
     .all(pointId) as Seen[];
 type Attempt = { lessonId: string; at: number; good: number; total: number; missed: string };
@@ -532,18 +551,16 @@ const attemptsOn = (pointId: number) =>
 
 /** Everything heard in the calls, right or wrong. "seen" is 0 for the points that never caused any trouble. */
 export function listPoints(userId: string): Point[] {
-  const rows = db()
-    .prepare('SELECT id, key, createdAt, situation FROM points WHERE userId=?')
-    .all(userId) as { id: number; key: PointKey; createdAt: number; situation: string | null }[];
+  const rows = db().prepare('SELECT id, key, createdAt FROM points WHERE userId=?').all(userId) as {
+    id: number;
+    key: PointKey;
+    createdAt: number;
+  }[];
   return rows
     .map((p) => {
       const seen = observationsOf(p.id);
       const events: Event[] = [
-        ...seen.map(({ at, times }) =>
-          times
-            ? { kind: 'talk' as const, at, ok: false as const, times }
-            : { kind: 'talk' as const, at, ok: true as const },
-        ),
+        ...seen.map(({ at, times, right }) => ({ kind: 'talk' as const, at, times, right })),
         ...attemptsOn(p.id).map((a) => ({
           kind: 'lesson' as const,
           at: a.at,
@@ -566,7 +583,8 @@ export function listPoints(userId: string): Point[] {
         lastSeen: wrong[0]?.at ?? p.createdAt,
         // A plain copy: React refuses SQLite rows, which have no prototype.
         lesson: lesson ? ({ ...lesson } as unknown as Point['lesson']) : null,
-        situation: findSituation(p.situation ?? '')?.id ?? null,
+        record: seen.map(({ at, times, right }) => ({ at, times, right })).reverse(),
+        situation: situationFor(p.key),
       };
     })
     .sort(byPriority);
@@ -574,7 +592,7 @@ export function listPoints(userId: string): Point[] {
 
 /** What happened to a point since it was first heard, the most recent first. */
 export function journeyOf(point: Pick<Point, 'id' | 'key'>, words: Words): Step[] {
-  const calls = observationsOf(point.id).flatMap(({ talkId, at }): Step[] => {
+  const calls = observationsOf(point.id).flatMap(({ talkId, at, times, right }): Step[] => {
     const talk = getTalk(talkId);
     if (!talk?.report) return [];
     return [
@@ -585,7 +603,12 @@ export function journeyOf(point: Pick<Point, 'id' | 'key'>, words: Words): Step[
         title: titleOf(talk, words),
         partner: partnerOf(talk.situation),
         fixes: talk.report.corrections.filter((c) => c.point === point.key),
-        quotes: talk.report.used.find((u) => u.key === point.key)?.quotes ?? [],
+        quotes:
+          [...talk.report.used, ...talk.report.weakPoints].find((u) => u.key === point.key)
+            ?.quotes ?? [],
+        times,
+        right,
+        good: isGood({ times, right }),
       },
     ];
   });
@@ -721,8 +744,42 @@ export function titleOf(t: Talk, words: Words) {
   return words.situations[t.situation as SituationId]?.title ?? words.call.title;
 }
 
+/** What was counted in the scored conversations, the oldest first. Stories and scenes known in advance are left out. */
+const figured = (userId: string): { at: number; figures: Figures }[] =>
+  listTalks(userId)
+    .filter((t) => t.mode === 'talk' && !t.replayOf && overallScore(t.report) !== null)
+    .map((t) => ({
+      at: t.createdAt,
+      figures: figuresOf(getMessages(t.id), t.report!.corrections.length, paceOf(t.pace)),
+    }))
+    .reverse();
+export const growthFor = (userId: string) => growthOf(figured(userId).map((f) => f.figures));
+
+/** Sentences got wrong once, and the same point said right in the latest call where it came up. */
+export function wonOver(userId: string): { key: PointKey; id: number; fix: Fix; now: string }[] {
+  const reports = listTalks(userId).flatMap((t) => t.report ?? []);
+  return listPoints(userId).flatMap(({ key, id, seen, state }) => {
+    if (!seen || (state !== 'mastered' && state !== 'to_check')) return [];
+    const quotes = reports.map((r) => r.used.find((u) => u.key === key)?.quotes ?? []);
+    // The longest one: a sentence speaks better than two words.
+    const [now] = (quotes.find((q) => q.length) ?? []).toSorted((a, b) => b.length - a.length);
+    const fix = pointFixes(id).at(-1);
+    return now && fix ? [{ key, id, fix, now }] : [];
+  });
+}
+
+function figuresAt(t: Talk): TalkView['figures'] {
+  const all = figured(t.userId);
+  const now = all.find((f) => f.at === t.createdAt)?.figures;
+  if (!now) return null;
+  const before = all.filter((f) => f.at < t.createdAt).slice(-3);
+  // The same list twice: the average of the calls just before.
+  const mean = growthOf([...before, ...before].map((f) => f.figures))?.now ?? null;
+  return { now, before: mean };
+}
+
 export function toView(t: Talk, words: Words): TalkView {
-  const { topic: _, userId, ...rest } = t;
+  const { topic: _, userId, pace: __, ...rest } = t;
   const messages = getMessages(t.id);
   const count = (role: Message['role']) =>
     messages.reduce((n, m) => n + (m.role === role ? countWords(m.text) : 0), 0);
@@ -741,6 +798,7 @@ export function toView(t: Talk, words: Words): TalkView {
     title: titleOf(t, words),
     partner: partnerOf(t.situation),
     previousScore: before ? overallScore(before.report) : null,
+    figures: figuresAt(t),
     share: mine + others ? mine / (mine + others) : 0,
     targets: toSay(t).map(({ text, heard }) => ({ text, heard: heard(messages) })),
     points: keys.length ? listPoints(userId).filter((p) => keys.includes(p.key)) : [],

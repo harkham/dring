@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { Record } from '@/app/accuracy';
 import Face from '@/app/face';
 import Icon from '@/app/pictogram';
 import { PointActions } from '@/app/point-actions';
@@ -24,6 +25,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: point ? w.points[point.key] : w.lessons.title };
 }
 
+/** Enough to see that it holds. */
+const QUOTES = 3;
+
 /** One point from the first mistake to the call where it came out right. */
 export default async function Page({ params }: Props) {
   const point = await mine(params);
@@ -39,7 +43,16 @@ export default async function Page({ params }: Props) {
           {w.lesson.all}
         </Link>
         <h1>{w.points[point.key]}</h1>
-        <p className="lead">{point.latest || w.lessons.alwaysRight}</p>
+        <p className="lead">
+          {!isHabit(point) && point.state === 'mastered'
+            ? point.times
+              ? w.lessons.sinceThen
+              : w.lessons.alwaysRight
+            : point.state === 'mastered'
+              ? w.report.sortedWhy
+              : point.latest}
+        </p>
+        <Record record={point.record} />
         {point.state === 'noticed' && <p className="soft">{w.lessons.noticedWhy}</p>}
         {isHabit(point) && <PointActions point={point} />}
       </header>
@@ -67,16 +80,21 @@ export default async function Page({ params }: Props) {
                 <div>
                   <Link href={`/calls/${step.talkId}`}>
                     <strong>
-                      {step.quotes.length
-                        ? w.lessons.cameRight(step.partner.name)
-                        : w.lessons.cameWrong(step.partner.name, step.fixes.length)}
+                      {!step.right
+                        ? w.lessons.cameWrong(step.partner.name, step.times)
+                        : step.good
+                          ? w.lessons.cameRight(step.partner.name)
+                          : w.lessons.cameHalf(step.partner.name)}
                     </strong>
                   </Link>
-                  <span className="soft">{day(step.at)}</span>
+                  <span className="soft">
+                    {day(step.at)}
+                    {step.right > 0 && `, ${w.lessons.right(step.right, step.right + step.times)}`}
+                  </span>
                 </div>
                 {step.quotes.length > 0 && (
                   <ul className="kept">
-                    {step.quotes.map((q) => (
+                    {step.quotes.slice(0, QUOTES).map((q) => (
                       <li key={q}>
                         <Icon name="check" />
                         <span lang="en">{q}</span>
@@ -84,8 +102,8 @@ export default async function Page({ params }: Props) {
                     ))}
                   </ul>
                 )}
-                {step.fixes.map((f) => (
-                  <Redo key={f.said} before={f.said} after={f.better}>
+                {step.fixes.map((f, i) => (
+                  <Redo key={i} before={f.said} after={f.better}>
                     {f.why}
                   </Redo>
                 ))}

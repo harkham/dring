@@ -1,5 +1,5 @@
 import { withTalk } from '@/app/api/respond';
-import { forget } from '@/lib/db';
+import { addTurns, forget } from '@/lib/db';
 import { UserError } from '@/lib/errors';
 import { cues } from '@/lib/prompts';
 import { language } from '@/lib/request';
@@ -24,8 +24,10 @@ export async function POST(req: Request, { params }: Ctx) {
       if (!cue) throw new UserError('badRequest');
       return tell(id, cues[cue]);
     }
-    if (action === 'alive') return heardFrom(id, from);
-    if (action === 'pause') return stopVoice(id);
+    if (action === 'alive' || action === 'pause') {
+      addTurns(id, body.turns);
+      return action === 'alive' ? heardFrom(id, from) : stopVoice(id);
+    }
     if (action === 'forget') {
       if (typeof body.text !== 'string') throw new UserError('badRequest');
       return forget(talk, body.text);

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Record } from '@/app/accuracy';
 import Face from '@/app/face';
 import Icon from '@/app/pictogram';
 import { PointActions } from '@/app/point-actions';
@@ -66,11 +67,7 @@ export default async function Page() {
                       <Link href={`/lessons/points/${p.id}`}>{w.points[p.key]}</Link>
                     </h3>
                     {p.latest && <p>{p.latest}</p>}
-                    <p className="soft">
-                      {w.lessons.heard(p.times, p.seen)}
-                      {p.lesson?.best != null &&
-                        `, ${w.lessons.best(Math.round(p.lesson.best * 100))}`}
-                    </p>
+                    <Record record={p.record} />
                   </div>
                   <PointActions point={p} />
                 </li>

@@ -7,6 +7,7 @@ import { useWords } from '@/app/language';
 import type { Theme } from '@/lib/theme';
 import type { User } from '@/lib/types';
 import LanguageChoice from './language';
+import Logo from './logo';
 import Icon from './pictogram';
 import ReminderChoice from './reminder';
 import ThemeChoice from './theme';
@@ -82,6 +83,7 @@ export default function Nav({ theme, user }: { theme: Theme; user: User }) {
   return (
     <header className="nav">
       <Link href="/" className="brand">
+        <Logo />
         Dring
       </Link>
       <nav className="tabs" aria-label={w.nav.main}>
